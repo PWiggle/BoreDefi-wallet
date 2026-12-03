@@ -21,6 +21,7 @@ import { BridgeScreen } from './src/screens/BridgeScreen';
 import { BuyScreen } from './src/screens/BuyScreen';
 import { ChangePinScreen } from './src/screens/ChangePinScreen';
 import { GasScreen } from './src/screens/GasScreen';
+import { ProofPqScreen } from './src/screens/ProofPqScreen';
 import { ProofScreen } from './src/screens/ProofScreen';
 import { PROOF_MODE } from './src/proof-mode';
 import { ImportWalletScreen } from './src/screens/ImportWalletScreen';
@@ -149,6 +150,7 @@ function RootNavigator() {
         <MainStack.Screen name="Stake" component={StakeScreen} initialParams={{}} />
         <MainStack.Screen name="Bridge" component={BridgeScreen} />
         <MainStack.Screen name="Gas" component={GasScreen} options={{ title: 'Gas' }} />
+        {PROOF_MODE ? <MainStack.Screen name="ProofPq" component={ProofPqScreen} options={{ title: 'PQ proof' }} /> : null}
         {PROOF_MODE ? <MainStack.Screen name="Proof" component={ProofScreen} options={{ title: 'Proof' }} /> : null}
         {SOLANA_ENABLED ? (
           <MainStack.Screen name="SolanaReceive" component={SolanaReceiveScreen} options={{ title: 'Receive SOL' }} />

@@ -208,6 +208,9 @@ export function SettingsScreen() {
         onPress={() => navigation.navigate('Browser', { url: CONNECT_DEMO_URL })}
       />
       {PROOF_MODE ? (
+        <SettingsRow label="Post-quantum proof (test build)" detail="Runs PQ, backup, shield and Bitcoin checks on this device" onPress={() => navigation.navigate('ProofPq')} />
+      ) : null}
+      {PROOF_MODE ? (
         <SettingsRow label="Proof screens (test build)" detail="Live previews, nothing is sent" onPress={() => navigation.navigate('Proof')} />
       ) : null}
       <Text style={styles.note}>

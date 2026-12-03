@@ -32,6 +32,7 @@ export type MainStackParamList = {
   Gas: undefined;
   /** Screenshot-proof builds only (EXPO_PUBLIC_PROOF_MODE=1). */
   Proof: undefined;
+  ProofPq: undefined;
   Ledger: undefined;
   NftSend: { nft?: NftItem; to?: string };
   NftReceive: undefined;
