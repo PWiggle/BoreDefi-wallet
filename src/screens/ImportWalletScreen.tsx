@@ -3,6 +3,7 @@ import { Fragment, useRef, useState } from 'react';
 import { Text, TextInput } from 'react-native';
 
 import { parseBackupFile, parseShareFile, restoreFromShares } from '../wallet/split-backup';
+import { ShareQrScanner } from '../components/ShareQrScanner';
 import { Button } from '../components/Button';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { Screen } from '../components/Screen';
@@ -35,6 +36,7 @@ export function ImportWalletScreen() {
   const [backupText, setBackupText] = useState('');
   const [shareText, setShareText] = useState(['', '']);
   const [sharePass, setSharePass] = useState(['', '']);
+  const [scanSlot, setScanSlot] = useState<number | null>(null);
 
   const restoreShares = async () => {
     if (started.current) return;
@@ -119,12 +121,23 @@ export function ImportWalletScreen() {
           <TextInput multiline autoCapitalize="none" autoCorrect={false} editable={!importing} value={backupText} onChangeText={setBackupText} style={styles.input} placeholder="Backup file" placeholderTextColor={colors.muted} />
           {[0, 1].map((i) => (
             <Fragment key={i}>
+              <Button label={`Scan share ${i + 1} QR`} variant="secondary" onPress={() => setScanSlot(i)} disabled={importing} />
               <TextInput multiline autoCapitalize="none" autoCorrect={false} editable={!importing} value={shareText[i]} onChangeText={(t) => setShareText(shareText.map((x, j) => (j === i ? t : x)))} style={styles.input} placeholder={`Share file ${i + 1}`} placeholderTextColor={colors.muted} />
               <TextInput secureTextEntry autoCapitalize="none" autoCorrect={false} editable={!importing} value={sharePass[i]} onChangeText={(t) => setSharePass(sharePass.map((x, j) => (j === i ? t : x)))} style={styles.input} placeholder={`Passphrase ${i + 1}`} placeholderTextColor={colors.muted} />
             </Fragment>
           ))}
         </>
       )}
+      <ShareQrScanner
+        visible={scanSlot !== null}
+        onClose={() => setScanSlot(null)}
+        onScan={(text) => {
+          if (scanSlot !== null && parseShareFile(text.trim())) {
+            setShareText(shareText.map((x, j) => (j === scanSlot ? text.trim() : x)));
+            setScanSlot(null);
+          }
+        }}
+      />
     </Screen>
   );
 }
