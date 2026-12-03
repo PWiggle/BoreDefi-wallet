@@ -162,6 +162,11 @@ export function SettingsScreen() {
         onPress={() => navigation.navigate('RevealSeed')}
       />
       <SettingsRow
+        label="Quantum readiness"
+        detail="Score · what is protected now · next steps"
+        onPress={() => navigation.navigate('Readiness')}
+      />
+      <SettingsRow
         label="Split backup (2 of 3)"
         detail="Encrypted shares for people you trust · no recovery words shown"
         onPress={() => navigation.navigate('SplitBackup')}
