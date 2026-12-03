@@ -40,7 +40,8 @@ import {
 import { SOLANA_ENABLED } from '../wallet/solana/config';
 import { clearSolanaKeyCache, deriveSolanaAddress } from '../wallet/solana/derive';
 import {
-  encryptVault,
+  encryptVaultPq,
+  tryUpgradeToPq,
   isVaultV1,
   migrateVaultV1,
   rewrapVault,
@@ -351,7 +352,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       if (!isValidPin(pin)) {
         throw new Error('PIN must be 6 digits');
       }
-      const sealed = await encryptVault(pending.mnemonic, pending.address, pin);
+      const sealed = await encryptVaultPq(pending.mnemonic, pending.address, pin);
       await setPin(pin);
       await saveEncryptedVault(sealed.vault);
       const bio = enableBiometrics && biometricsReady;
@@ -404,6 +405,15 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       if (!opened) {
         await notePinFailure();
         return false;
+      }
+      // Auto-migrate v2 -> v3 (post-quantum layer). Best effort: a failure never blocks unlock.
+      const upgraded = tryUpgradeToPq(vault, opened);
+      if (upgraded) {
+        try {
+          await saveEncryptedVault(upgraded);
+        } catch {
+          // keep the working v2 record
+        }
       }
       await persistDekIfNeeded(opened.dek, settingsRef.current.biometricsEnabled);
       await notePinSuccess();

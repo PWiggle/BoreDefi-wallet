@@ -2,6 +2,16 @@ import { gcm } from '@noble/ciphers/aes';
 import { pbkdf2 } from '@noble/hashes/pbkdf2';
 import { sha256 } from '@noble/hashes/sha256';
 import { sha512 } from '@noble/hashes/sha512';
+import {
+  createPqBlock,
+  generatePqKeys,
+  isPqBlock,
+  openPqSecrets,
+  pqFingerprint,
+  verifyPqBinding,
+  type PqBlock,
+  type PqSecrets,
+} from './pq-vault';
 import { bytesToHex, hexToBytes, randomBytes, utf8ToBytes } from '@noble/hashes/utils';
 
 export const VAULT_KDF = 'pbkdf2-sha256' as const;
@@ -26,6 +36,8 @@ export type VaultV2Record = {
   wrappedDek: string;
   vaultNonce: string;
   ciphertext: string;
+  /** Post-quantum hybrid layer (vault v3). Optional so older builds still read the record. */
+  pq?: PqBlock;
 };
 
 export type StoredVault = VaultV1Record | VaultV2Record;
@@ -208,9 +220,12 @@ export async function decryptVault(vault: VaultV2Record, pin: string): Promise<O
 
 export function openVaultWithDek(vault: VaultV2Record, dek: Uint8Array): OpenVault {
   const plaintext = aesDecrypt(dek, hexToBytes(vault.vaultNonce), hexToBytes(vault.ciphertext));
-  const parsed = JSON.parse(new TextDecoder().decode(plaintext)) as { mnemonic?: string };
+  const parsed = JSON.parse(new TextDecoder().decode(plaintext)) as { mnemonic?: string; pqFp?: string };
   if (!parsed.mnemonic) {
     throw new Error('Vault payload is missing the recovery phrase');
+  }
+  if (vault.pq !== undefined && !verifyPqBinding(vault, parsed.pqFp)) {
+    throw new Error('Vault post-quantum signature check failed');
   }
   return { mnemonic: parsed.mnemonic, address: vault.address, dek };
 }
@@ -231,12 +246,70 @@ export function tryOpenVaultWithDek(vault: VaultV2Record, dek: Uint8Array): Open
   }
 }
 
+export function isVaultV3(vault: VaultV2Record): boolean {
+  return isPqBlock(vault.pq);
+}
+
+/**
+ * Add (or refresh) the post-quantum layer on an already-open v2 vault. Keeps the PIN layer and the vault key as is.
+ * Pass `existing` to keep the same ML-KEM / ML-DSA identity (e.g. after a PIN change).
+ */
+export function addPqLayer(
+  vault: VaultV2Record,
+  mnemonic: string,
+  dek: Uint8Array,
+  existing?: PqSecrets & { kemPublicKey: string; dsaPublicKey: string },
+): VaultV2Record {
+  const keys = existing ?? generatePqKeys();
+  const vaultNonce = randomBytes(VAULT_NONCE_LEN);
+  const base: VaultV2Record = { ...vault, pq: undefined, vaultNonce: bytesToHex(vaultNonce), ciphertext: '' };
+  const fp = pqFingerprintOf(keys.kemPublicKey, keys.dsaPublicKey);
+  base.ciphertext = bytesToHex(aesEncrypt(dek, vaultNonce, utf8ToBytes(JSON.stringify({ mnemonic, pqFp: fp }))));
+  const { block } = createPqBlock(base, dek, keys);
+  return { ...base, pq: block };
+}
+
+function pqFingerprintOf(kem: string, dsa: string): string {
+  return pqFingerprint(kem, dsa);
+}
+
+export function loadPqSecrets(vault: VaultV2Record, dek: Uint8Array): (PqSecrets & { kemPublicKey: string; dsaPublicKey: string }) | null {
+  const secrets = vault.pq ? openPqSecrets(vault, dek) : null;
+  if (!secrets || !vault.pq) return null;
+  return { ...secrets, kemPublicKey: vault.pq.kemPublicKey, dsaPublicKey: vault.pq.dsaPublicKey };
+}
+
+/** New-wallet / v1 path: PIN layer plus PQ layer in one go. */
+export async function encryptVaultPq(
+  mnemonic: string,
+  address: string,
+  pin: string,
+  iterations: number = VAULT_KDF_ITERATIONS,
+): Promise<{ vault: VaultV2Record; dek: Uint8Array }> {
+  const sealed = await encryptVault(mnemonic, address, pin, iterations);
+  return { dek: sealed.dek, vault: addPqLayer(sealed.vault, mnemonic, sealed.dek) };
+}
+
+/**
+ * Best-effort v2 -> v3 upgrade of an opened vault. Never throws: if anything fails the caller keeps the
+ * working v2 record and the user is unaffected.
+ */
+export function tryUpgradeToPq(vault: VaultV2Record, opened: OpenVault): VaultV2Record | null {
+  try {
+    if (isVaultV3(vault)) return null;
+    const upgraded = addPqLayer(vault, opened.mnemonic, opened.dek);
+    return openVaultWithDek(upgraded, opened.dek) ? upgraded : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function migrateVaultV1(
   vault: VaultV1Record,
   pin: string,
   iterations: number = VAULT_KDF_ITERATIONS,
 ): Promise<{ vault: VaultV2Record; dek: Uint8Array }> {
-  return encryptVault(vault.mnemonic, vault.address, pin, iterations);
+  return encryptVaultPq(vault.mnemonic, vault.address, pin, iterations);
 }
 
 export async function rewrapVault(
@@ -248,7 +321,9 @@ export async function rewrapVault(
   if (!opened) {
     return null;
   }
-  return encryptVault(opened.mnemonic, vault.address, newPin, vault.iterations, opened.dek);
+  const sealed = await encryptVault(opened.mnemonic, vault.address, newPin, vault.iterations, opened.dek);
+  const existing = loadPqSecrets(vault, opened.dek);
+  return { dek: sealed.dek, vault: addPqLayer(sealed.vault, opened.mnemonic, opened.dek, existing ?? undefined) };
 }
 
 export function vaultContainsPlainMnemonic(value: unknown): boolean {
