@@ -25,7 +25,7 @@ test('setApprovalForAll is danger', () => {
   assert.match(v.findings[0].text, /ALL your NFTs/);
 });
 
-test('limited approve is caution, () => {
+test('limited approve is caution', () => {
   assert.equal(assessShield({ ...base, method: 'eth_sendTransaction', params: [tx(iface.encodeFunctionData('approve', [SPENDER, 1000n]))] }).level, 'caution');
 });
 
