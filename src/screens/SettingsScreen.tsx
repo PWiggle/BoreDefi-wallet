@@ -1,3 +1,4 @@
+import { BITCOIN_ENABLED } from '../wallet/bitcoin/config';
 import { Platform, Pressable, Switch, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 
@@ -161,6 +162,9 @@ export function SettingsScreen() {
         detail="PIN or biometrics · screenshots blocked"
         onPress={() => navigation.navigate('RevealSeed')}
       />
+      {BITCOIN_ENABLED ? (
+        <SettingsRow label="Bitcoin" detail="Native SegWit · fresh address each receive" onPress={() => navigation.navigate('Bitcoin')} />
+      ) : null}
       <SettingsRow
         label="Quantum readiness"
         detail="Score · what is protected now · next steps"
@@ -203,6 +207,9 @@ export function SettingsScreen() {
         detail="Checks that sites can connect in the Browser"
         onPress={() => navigation.navigate('Browser', { url: CONNECT_DEMO_URL })}
       />
+      {PROOF_MODE ? (
+        <SettingsRow label="Post-quantum proof (test build)" detail="Runs PQ, backup, shield and Bitcoin checks on this device" onPress={() => navigation.navigate('ProofPq')} />
+      ) : null}
       {PROOF_MODE ? (
         <SettingsRow label="Proof screens (test build)" detail="Live previews, nothing is sent" onPress={() => navigation.navigate('Proof')} />
       ) : null}

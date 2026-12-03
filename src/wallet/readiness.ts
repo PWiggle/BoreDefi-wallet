@@ -1,3 +1,4 @@
+import type { BtcExposure } from './bitcoin/account';
 import { isVaultV3, type StoredVault } from './vault-crypto';
 
 /**
@@ -7,11 +8,11 @@ import { isVaultV3, type StoredVault } from './vault-crypto';
  * - Chain-level exposure is listed separately and NOT scored where the wallet cannot fix it: Solana's address IS the
  *   public key, so it is classical-only until Solana ships post-quantum signatures. Ethereum has no post-quantum
  *   account type yet. Nothing here makes coins on those chains quantum-safe today.
- * Bitcoin is not supported by this wallet, so it is not assessed.
+ * Bitcoin is assessed only when Bitcoin is switched on: reuse and exposed public keys (an address that has sent coins).
  */
 export type ReadinessStatus = 'good' | 'attention' | 'info';
 export type ReadinessItem = {
-  id: 'vault' | 'backup' | 'evm' | 'solana';
+  id: 'vault' | 'backup' | 'evm' | 'solana' | 'btc';
   title: string;
   status: ReadinessStatus;
   points: number;
@@ -27,6 +28,8 @@ export type ReadinessInput = {
   evmNonces: Record<number, number | null>;
   /** Solana: true when the address exists on-chain, null if unknown, undefined when Solana is off. */
   solanaUsed?: boolean | null;
+  /** Bitcoin exposure: undefined = Bitcoin is off, null = could not read. */
+  btc?: BtcExposure | null;
 };
 
 export type Readiness = { score: number; label: string; items: ReadinessItem[]; steps: string[]; honesty: string };
@@ -72,8 +75,8 @@ export function assessReadiness(input: ReadinessInput): Readiness {
     id: 'evm',
     title: 'Ethereum-style address (all EVM chains)',
     status: unknown ? 'info' : evmGood ? 'good' : 'attention',
-    points: evmGood ? 20 : 0,
-    max: 20,
+    points: evmGood ? (input.btc !== undefined ? 10 : 20) : 0,
+    max: input.btc !== undefined ? 10 : 20,
     detail: unknown
       ? 'Could not check right now. Try again with a connection.'
       : evmGood
@@ -83,6 +86,31 @@ export function assessReadiness(input: ReadinessInput): Readiness {
   if (!evmGood && !unknown) {
     steps.push('For larger savings, create a fresh wallet and use it as receive-only storage: an address that has never sent keeps its public key hidden.');
     steps.push('Do not reuse an address after sending from it when you have a choice. When Ethereum offers post-quantum accounts, BoreDefi will guide you through moving.');
+  }
+
+  if (input.btc !== undefined) {
+    const b = input.btc;
+    if (b === null) {
+      items.push({ id: 'btc', title: 'Bitcoin addresses', status: 'info', points: 0, max: 10, detail: 'Could not check right now. Try again with a connection.' });
+    } else {
+      const bad = b.fundsOnExposed > 0n;
+      const notes: string[] = [];
+      if (b.reusedAddresses > 0) notes.push(`${b.reusedAddresses} address${b.reusedAddresses === 1 ? ' was' : 'es were'} used to receive more than once`);
+      if (b.exposedAddresses > 0) notes.push(`${b.exposedAddresses} address${b.exposedAddresses === 1 ? ' has' : 'es have'} sent coins, so ${b.exposedAddresses === 1 ? 'its' : 'their'} public key${b.exposedAddresses === 1 ? ' is' : 's are'} visible on-chain`);
+      items.push({
+        id: 'btc',
+        title: 'Bitcoin addresses',
+        status: bad ? 'attention' : 'good',
+        points: bad ? 0 : 10,
+        max: 10,
+        detail: bad
+          ? `Coins are still sitting on ${b.addressesToMove.length} address${b.addressesToMove.length === 1 ? '' : 'es'} with a visible public key or reused address (${notes.join('; ')}). Those are the first a future quantum computer could target.`
+          : notes.length
+            ? `No coins are left on exposed or reused addresses (${notes.join('; ')}). Each receive uses a new address.`
+            : 'Every Bitcoin address is unused or fresh, so no public key is visible yet. Keep using a new address for each receive.',
+      });
+      if (bad) steps.push('Bitcoin screen > "Move to a fresh address": sends your coins from exposed or reused addresses to a brand-new one.');
+    }
   }
 
   if (input.solanaUsed !== undefined) {
