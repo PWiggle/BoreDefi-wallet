@@ -1,6 +1,6 @@
 /**
  * Bitcoin switch (same pattern as Solana). EXPO_PUBLIC_BITCOIN=1 turns it on in any build, =0 forces off,
- * unset means on only in __DEV__. Default OFF in store builds until Patrick approves.
+ * unset means on only in __DEV__. Store / production builds set EXPO_PUBLIC_BITCOIN=1 (approved).
  */
 const BUILD_BTC_FLAG: string | undefined = process.env.EXPO_PUBLIC_BITCOIN;
 declare const __DEV__: boolean | undefined;
