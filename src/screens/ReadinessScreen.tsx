@@ -1,0 +1,86 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Text, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+
+import { Button } from '../components/Button';
+import { Screen } from '../components/Screen';
+import { useThemedStyles, useTheme, type Theme } from '../context/ThemeContext';
+import { useWallet } from '../context/WalletContext';
+import type { MainNavigation } from '../navigation';
+import { assessReadiness, type Readiness } from '../wallet/readiness';
+import { fetchEvmNonces, fetchSolanaUsed } from '../wallet/readiness-runtime';
+import { SOLANA_ENABLED } from '../wallet/solana/config';
+import { loadSplitBackupAt, loadStoredVault } from '../wallet/storage';
+
+function styles({ colors, type, spacing }: Theme) {
+  return {
+    big: { fontSize: 48, fontWeight: '800' as const, color: colors.text },
+    label: { ...type.subtitle, marginBottom: spacing.md },
+    card: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: 12, padding: spacing.md, marginBottom: spacing.sm },
+    title: { color: colors.text, fontWeight: '700' as const, marginBottom: 4 },
+    detail: { color: colors.muted },
+    step: { color: colors.text, marginBottom: spacing.xs },
+    head: { color: colors.text, fontWeight: '700' as const, marginTop: spacing.md, marginBottom: spacing.xs },
+    honest: { color: colors.muted, marginTop: spacing.md, fontSize: 12 },
+  };
+}
+
+export function ReadinessScreen() {
+  const st = useThemedStyles(styles);
+  const { colors } = useTheme();
+  const nav = useNavigation<MainNavigation>();
+  const { address, solanaAddress } = useWallet();
+  const [r, setR] = useState<Readiness | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const run = useCallback(async () => {
+    if (!address) return;
+    setLoading(true);
+    const [vault, splitBackupAt, evmNonces, solUsed] = await Promise.all([
+      loadStoredVault(),
+      loadSplitBackupAt(),
+      fetchEvmNonces(address),
+      SOLANA_ENABLED && solanaAddress ? fetchSolanaUsed(solanaAddress) : Promise.resolve(undefined),
+    ]);
+    setR(assessReadiness({ vault, splitBackupAt, evmNonces, solanaUsed: solUsed }));
+    setLoading(false);
+  }, [address, solanaAddress]);
+
+  useEffect(() => {
+    void run();
+  }, [run]);
+
+  return (
+    <Screen
+      title="Quantum readiness"
+      subtitle="Which of your keys and backups use post-quantum protection, and what to do next."
+      footer={<Button label="Check again" variant="secondary" loading={loading} onPress={run} />}
+    >
+      {r ? (
+        <>
+          <Text style={st.big}>{r.score}/100</Text>
+          <Text style={st.label}>{r.label}</Text>
+          {r.items.map((i) => (
+            <View key={i.id} style={st.card}>
+              <Text style={[st.title, { color: i.status === 'good' ? colors.accent : i.status === 'attention' ? colors.warning : colors.text }]}>
+                {i.status === 'good' ? '✓ ' : i.status === 'attention' ? '! ' : 'i '}
+                {i.title}
+              </Text>
+              <Text style={st.detail}>{i.detail}</Text>
+            </View>
+          ))}
+          {r.steps.length ? <Text style={st.head}>What to do</Text> : null}
+          {r.steps.map((s) => (
+            <Text key={s} style={st.step}>• {s}</Text>
+          ))}
+          {r.items.some((i) => i.id === 'backup' && i.status === 'attention') ? (
+            <Button label="Set up split backup" onPress={() => nav.navigate('SplitBackup')} />
+          ) : null}
+          <Text style={st.honest}>{r.honesty}</Text>
+        </>
+      ) : (
+        <Text style={st.detail}>Checking…</Text>
+      )}
+    </Screen>
+  );
+}

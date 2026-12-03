@@ -140,6 +140,18 @@ export async function savePinRecord(record: PinRecord): Promise<void> {
   await writeItem(PIN_KEY, JSON.stringify(record));
 }
 
+const SPLIT_BACKUP_KEY = 'boredefi.splitbackup.at.v1';
+
+export async function loadSplitBackupAt(): Promise<number | null> {
+  const raw = await readItem(SPLIT_BACKUP_KEY);
+  const n = raw ? Number(raw) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+
+export async function saveSplitBackupAt(at: number): Promise<void> {
+  await writeItem(SPLIT_BACKUP_KEY, String(at));
+}
+
 export async function loadSettings(): Promise<SettingsRecord> {
   const stored = parseJson<Partial<SettingsRecord>>(await readItem(SETTINGS_KEY));
   if (!stored) {

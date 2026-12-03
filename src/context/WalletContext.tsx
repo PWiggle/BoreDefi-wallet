@@ -33,6 +33,7 @@ import {
   loadBiometricDek,
   loadSettings,
   loadStoredVault,
+  saveSplitBackupAt,
   saveBiometricDek,
   saveEncryptedVault,
   saveSettings,
@@ -556,6 +557,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       }
       await notePinSuccess();
       const made = await createSplitBackup(vault, opened.dek, holders, 2);
+      await saveSplitBackupAt(Date.now());
       logger.info('Split backup created', { holders: holders.length });
       return { backup: JSON.stringify(made.backup), shares: made.shares.map((x) => JSON.stringify(x)) };
     },
