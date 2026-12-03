@@ -1,3 +1,4 @@
+import { createSplitBackup, type HolderInput } from '../wallet/split-backup';
 import {
   createContext,
   useCallback,
@@ -98,6 +99,8 @@ type WalletContextValue = {
   setAppearance: (mode: AppearanceMode) => Promise<void>;
   setHideBalances: (hidden: boolean) => Promise<void>;
   changePin: (oldPin: string, newPin: string) => Promise<boolean>;
+  /** Split backup: needs the PIN. Returns share files + signed backup as JSON strings, or null on a wrong PIN. Never returns the phrase. */
+  createSplitBackupFiles: (pin: string, holders: HolderInput[]) => Promise<{ backup: string; shares: string[] } | null>;
   revealMnemonic: (pin: string) => Promise<string | null>;
   revealWithBiometrics: () => Promise<string | null>;
   resetWallet: (pin: string) => Promise<boolean>;
@@ -526,6 +529,39 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     [assertPinAvailable, notePinFailure, notePinSuccess, persistDekIfNeeded, session],
   );
 
+  const createSplitBackupFiles = useCallback(
+    async (pin: string, holders: HolderInput[]) => {
+      if (!assertPinAvailable()) {
+        return null;
+      }
+      const ok = await verifyPin(pin);
+      if (!ok) {
+        await notePinFailure();
+        return null;
+      }
+      const stored = await loadStoredVault();
+      if (!stored || isVaultV1(stored)) {
+        return null;
+      }
+      const opened = await tryDecryptVault(stored, pin);
+      if (!opened) {
+        await notePinFailure();
+        return null;
+      }
+      let vault = stored;
+      const upgraded = tryUpgradeToPq(stored, opened);
+      if (upgraded) {
+        vault = upgraded;
+        await saveEncryptedVault(upgraded);
+      }
+      await notePinSuccess();
+      const made = await createSplitBackup(vault, opened.dek, holders, 2);
+      logger.info('Split backup created', { holders: holders.length });
+      return { backup: JSON.stringify(made.backup), shares: made.shares.map((x) => JSON.stringify(x)) };
+    },
+    [assertPinAvailable, notePinFailure, notePinSuccess],
+  );
+
   const revealMnemonic = useCallback(async (pin: string) => {
     if (!assertPinAvailable()) {
       return null;
@@ -654,6 +690,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       setAppearance,
       setHideBalances,
       changePin,
+      createSplitBackupFiles,
       revealMnemonic,
       revealWithBiometrics,
       resetWallet,
@@ -664,6 +701,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       biometricsReady,
       cancelOnboarding,
       changePin,
+      createSplitBackupFiles,
       completeVerification,
       confirmBackupViewed,
       finalizeSetup,

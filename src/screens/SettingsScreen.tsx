@@ -162,6 +162,11 @@ export function SettingsScreen() {
         onPress={() => navigation.navigate('RevealSeed')}
       />
       <SettingsRow
+        label="Split backup (2 of 3)"
+        detail="Encrypted shares for people you trust · no recovery words shown"
+        onPress={() => navigation.navigate('SplitBackup')}
+      />
+      <SettingsRow
         label="Delete wallet from device"
         danger
         onPress={() => navigation.navigate('ResetWallet')}

@@ -21,6 +21,7 @@ export type MainStackParamList = {
   ScanQr: { purpose?: 'payment' | 'walletconnect' | 'nft' | 'solana'; nft?: NftItem };
   Activity: undefined;
   RevealSeed: undefined;
+  SplitBackup: undefined;
   ChangePin: undefined;
   ResetWallet: undefined;
   Swap: { fromSymbol?: string };
