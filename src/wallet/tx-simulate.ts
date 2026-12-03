@@ -405,6 +405,8 @@ export type TxPreview = {
   /** Gas the simulation used (sum over calls), for the fee estimate. */
   gasUsed: bigint | null;
   note: string;
+  /** Scam / drainer shield verdict (plain words), added by reviewDappRequest. */
+  shield?: import('./shield').ShieldVerdict;
 };
 
 function who(address: string): string {

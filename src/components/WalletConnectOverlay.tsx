@@ -83,6 +83,7 @@ export function WalletConnectOverlay() {
       params: pendingRequest.params,
       chainId: pendingRequest.chainId,
       owner: session.address,
+      origin: pendingRequest.peerUrl,
     })
       .then((next) => {
         if (!cancelled) {
