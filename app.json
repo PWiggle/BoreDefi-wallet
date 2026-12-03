@@ -83,7 +83,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Scan a recipient address or WalletConnect QR code.",
+          "cameraPermission": "Scan a recipient address, WalletConnect or backup share QR code.",
           "recordAudioAndroid": false,
           "microphonePermission": false
         }
