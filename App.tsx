@@ -14,6 +14,7 @@ import { ThemeProvider, useTheme, useThemedStyles } from './src/context/ThemeCon
 import { WalletConnectProvider } from './src/context/WalletConnectContext';
 import { WalletProvider, useWallet } from './src/context/WalletContext';
 import type { MainStackParamList } from './src/navigation';
+
 import { MainTabs } from './src/navigation/MainTabs';
 import { ActivityScreen } from './src/screens/ActivityScreen';
 import { BackupSeedScreen } from './src/screens/BackupSeedScreen';
@@ -21,9 +22,6 @@ import { BridgeScreen } from './src/screens/BridgeScreen';
 import { BuyScreen } from './src/screens/BuyScreen';
 import { ChangePinScreen } from './src/screens/ChangePinScreen';
 import { GasScreen } from './src/screens/GasScreen';
-import { ProofPqScreen } from './src/screens/ProofPqScreen';
-import { ProofScreen } from './src/screens/ProofScreen';
-import { PROOF_MODE } from './src/proof-mode';
 import { ImportWalletScreen } from './src/screens/ImportWalletScreen';
 import { LedgerScreen } from './src/screens/LedgerScreen';
 import { NftImportScreen } from './src/screens/NftImportScreen';
@@ -53,6 +51,22 @@ import { WalletConnectScreen } from './src/screens/WalletConnectScreen';
 import { WelcomeScreen } from './src/screens/WelcomeScreen';
 import { phoneWidth } from './src/theme';
 import { extractWalletConnectUri } from './src/wallet/wc';
+
+
+/** Proof screens are required only when EXPO_PUBLIC_PROOF_MODE is the literal '1', so Metro DCE drops them from store builds. */
+function ProofStackScreens({ Stack }: { Stack: ReturnType<typeof createNativeStackNavigator<MainStackParamList>> }) {
+  if (process.env.EXPO_PUBLIC_PROOF_MODE !== '1') {
+    return null;
+  }
+  const { ProofPqScreen } = require('./src/screens/ProofPqScreen') as typeof import('./src/screens/ProofPqScreen');
+  const { ProofScreen } = require('./src/screens/ProofScreen') as typeof import('./src/screens/ProofScreen');
+  return (
+    <>
+      <Stack.Screen name="ProofPq" component={ProofPqScreen} options={{ title: 'PQ proof' }} />
+      <Stack.Screen name="Proof" component={ProofScreen} options={{ title: 'Proof' }} />
+    </>
+  );
+}
 
 const OnboardingStack = createNativeStackNavigator();
 const MainStack = createNativeStackNavigator<MainStackParamList>();
@@ -150,8 +164,7 @@ function RootNavigator() {
         <MainStack.Screen name="Stake" component={StakeScreen} initialParams={{}} />
         <MainStack.Screen name="Bridge" component={BridgeScreen} />
         <MainStack.Screen name="Gas" component={GasScreen} options={{ title: 'Gas' }} />
-        {PROOF_MODE ? <MainStack.Screen name="ProofPq" component={ProofPqScreen} options={{ title: 'PQ proof' }} /> : null}
-        {PROOF_MODE ? <MainStack.Screen name="Proof" component={ProofScreen} options={{ title: 'Proof' }} /> : null}
+        <ProofStackScreens Stack={MainStack} />
         {SOLANA_ENABLED ? (
           <MainStack.Screen name="SolanaReceive" component={SolanaReceiveScreen} options={{ title: 'Receive SOL' }} />
         ) : null}

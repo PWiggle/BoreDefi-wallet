@@ -82,5 +82,10 @@ test('LOCK: the proof screen is compiled out of store builds and never signs', (
   assert.match(read('../proof-mode.ts'), /process\.env\.EXPO_PUBLIC_PROOF_MODE === '1'/);
   const proof = read('../screens/ProofScreen.tsx');
   assert.doesNotMatch(proof, /mnemonic|handleWalletConnectRequest|sendSwapTransaction|sendTransaction\(/);
-  assert.match(read('../../App.tsx'), /PROOF_MODE \? <MainStack\.Screen name="Proof"/);
+  const app = read('../../App.tsx');
+  assert.doesNotMatch(app, /import \{ ProofPqScreen /);
+  assert.doesNotMatch(app, /import \{ ProofScreen /);
+  assert.match(app, /process\.env\.EXPO_PUBLIC_PROOF_MODE !== '1'/);
+  assert.match(app, /require\('\.\/src\/screens\/ProofPqScreen'\)/);
+  assert.match(app, /require\('\.\/src\/screens\/ProofScreen'\)/);
 });
