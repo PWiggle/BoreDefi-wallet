@@ -53,7 +53,7 @@ import { phoneWidth } from './src/theme';
 import { extractWalletConnectUri } from './src/wallet/wc';
 
 
-/** Proof screens are required only when EXPO_PUBLIC_PROOF_MODE is the literal '1', so Metro DCE drops them from store builds. */
+/** Proof screens are required only when EXPO_PUBLIC_PROOF_MODE is the literal '1'. babel-plugin-proof-mode-dce strips the require()s in store builds so Metro never graphs those modules. */
 function ProofStackScreens({ Stack }: { Stack: ReturnType<typeof createNativeStackNavigator<MainStackParamList>> }) {
   if (process.env.EXPO_PUBLIC_PROOF_MODE !== '1') {
     return null;
