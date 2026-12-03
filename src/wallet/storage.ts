@@ -152,6 +152,18 @@ export async function saveSplitBackupAt(at: number): Promise<void> {
   await writeItem(SPLIT_BACKUP_KEY, String(at));
 }
 
+const BTC_SHOWN_KEY = 'boredefi.btc.lastshown.v1';
+
+export async function loadBtcLastShown(): Promise<number | null> {
+  const raw = await readItem(BTC_SHOWN_KEY);
+  const n = raw === null ? NaN : Number(raw);
+  return Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+export async function saveBtcLastShown(index: number): Promise<void> {
+  await writeItem(BTC_SHOWN_KEY, String(index));
+}
+
 export async function loadSettings(): Promise<SettingsRecord> {
   const stored = parseJson<Partial<SettingsRecord>>(await readItem(SETTINGS_KEY));
   if (!stored) {

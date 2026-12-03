@@ -23,6 +23,7 @@ export type MainStackParamList = {
   RevealSeed: undefined;
   SplitBackup: undefined;
   Readiness: undefined;
+  Bitcoin: undefined;
   ChangePin: undefined;
   ResetWallet: undefined;
   Swap: { fromSymbol?: string };

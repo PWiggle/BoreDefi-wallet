@@ -31,6 +31,7 @@ import { NftSendScreen } from './src/screens/NftSendScreen';
 import { ProtectedCollectionsScreen } from './src/screens/ProtectedCollectionsScreen';
 import { ReceiveScreen } from './src/screens/ReceiveScreen';
 import { ResetWalletScreen } from './src/screens/ResetWalletScreen';
+import { BitcoinScreen } from './src/screens/BitcoinScreen';
 import { ReadinessScreen } from './src/screens/ReadinessScreen';
 import { SplitBackupScreen } from './src/screens/SplitBackupScreen';
 import { RevealSeedScreen } from './src/screens/RevealSeedScreen';
@@ -177,6 +178,7 @@ function RootNavigator() {
           component={RevealSeedScreen}
           options={{ title: 'Recovery phrase' }}
         />
+        <MainStack.Screen name="Bitcoin" component={BitcoinScreen} options={{ title: 'Bitcoin' }} />
         <MainStack.Screen name="Readiness" component={ReadinessScreen} options={{ title: 'Quantum readiness' }} />
         <MainStack.Screen name="SplitBackup" component={SplitBackupScreen} options={{ title: 'Split backup' }} />
         <MainStack.Screen

@@ -1,3 +1,4 @@
+import { BITCOIN_ENABLED } from '../wallet/bitcoin/config';
 import { Platform, Pressable, Switch, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 
@@ -161,6 +162,9 @@ export function SettingsScreen() {
         detail="PIN or biometrics · screenshots blocked"
         onPress={() => navigation.navigate('RevealSeed')}
       />
+      {BITCOIN_ENABLED ? (
+        <SettingsRow label="Bitcoin" detail="Native SegWit · fresh address each receive" onPress={() => navigation.navigate('Bitcoin')} />
+      ) : null}
       <SettingsRow
         label="Quantum readiness"
         detail="Score · what is protected now · next steps"
