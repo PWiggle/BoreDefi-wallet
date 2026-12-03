@@ -8,6 +8,7 @@ import { ChainPicker } from '../components/ChainPicker';
 import { CircleAction } from '../components/CircleAction';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { MarketRow } from '../components/MarketRow';
+import { BitcoinHomeSection } from '../components/BitcoinHomeSection';
 import { SolanaHomeSection } from '../components/SolanaHomeSection';
 import { Screen } from '../components/Screen';
 import { useThemedStyles, type Theme } from '../context/ThemeContext';
@@ -29,6 +30,7 @@ import {
 } from '../wallet/markets';
 import { fetchBalance } from '../wallet/rpc';
 import { BUY_CRYPTO_VISIBLE } from '../wallet/onramp/config';
+import { BITCOIN_ENABLED } from '../wallet/bitcoin/config';
 import { SOLANA_ENABLED } from '../wallet/solana/config';
 import { fetchTokenBalance } from '../wallet/swap';
 import { type TokenConfig } from '../wallet/tokens';
@@ -268,6 +270,7 @@ export function HomeScreen() {
           ))
         )}
       </View>
+      {BITCOIN_ENABLED ? <BitcoinHomeSection /> : null}
       {SOLANA_ENABLED ? <SolanaHomeSection /> : null}
       <View style={styles.section}>
         <View style={styles.sectionHead}>

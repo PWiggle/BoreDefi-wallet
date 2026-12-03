@@ -12,22 +12,17 @@ import { collectUtxos, history, netForWallet, pickReceiveIndex, scanAccount, sum
 import { btcAccount, btcKeyAt, isBtcAddress, type BtcKey } from '../wallet/bitcoin/derive';
 import { createEsplora, type BtcTx, type FeeRates } from '../wallet/bitcoin/esplora';
 import { buildSignedTx, planSend, planSweep, type FeeChoice, type Plan } from '../wallet/bitcoin/send';
+import { btcText, SATS_PER_BTC } from '../wallet/bitcoin/format';
 import { mnemonicToSeed } from '../wallet/mnemonic';
 import { loadBtcLastShown, saveBtcLastShown } from '../wallet/storage';
 
 const api = createEsplora();
-const SATS = 100_000_000n;
-
-export function btcText(sats: bigint): string {
-  const neg = sats < 0n;
-  const v = neg ? -sats : sats;
-  return `${neg ? '-' : ''}${v / SATS}.${(v % SATS).toString().padStart(8, '0')} BTC`;
-}
+export { btcText } from '../wallet/bitcoin/format';
 
 function parseBtc(input: string): bigint | null {
   const m = input.trim().match(/^(\d+)(?:\.(\d{1,8}))?$/);
   if (!m) return null;
-  return BigInt(m[1]) * SATS + BigInt((m[2] ?? '').padEnd(8, '0') || '0');
+  return BigInt(m[1]) * SATS_PER_BTC + BigInt((m[2] ?? '').padEnd(8, '0') || '0');
 }
 
 function styles({ colors, type, spacing, field }: Theme) {
