@@ -113,7 +113,7 @@ export function SettingsScreen() {
           <Text style={styles.label}>Biometric unlock</Text>
           <Text style={styles.help}>
             {biometricsReady
-              ? 'After a PIN unlock, native biometrics can unwrap the vault key from SecureStore. The PIN is never stored.'
+              ? 'The vault key is kept in this phone\'s secure hardware and is only released after the system fingerprint or face check. The PIN is never stored.'
               : 'No biometrics enrolled on this device. Use your PIN to decrypt the vault.'}
           </Text>
         </View>

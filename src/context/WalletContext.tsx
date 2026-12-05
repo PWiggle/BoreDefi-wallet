@@ -1,4 +1,4 @@
-import { createSplitBackup, type HolderInput } from '../wallet/split-backup';
+import { createSplitBackupV2, type HolderInput } from '../wallet/split-backup';
 import {
   createContext,
   useCallback,
@@ -17,39 +17,39 @@ import { autoLockMs, type AutoLockMode } from '../wallet/auto-lock';
 import { authenticateBiometrics, biometricAvailability } from '../wallet/biometrics';
 import { CHAINS, DEFAULT_CHAIN_ID, type ChainConfig, type ChainId } from '../wallet/chains';
 import { deriveAddress, generateMnemonic, isValidMnemonic, normalizeMnemonic, walletFromMnemonic } from '../wallet/mnemonic';
-import {
-  clearedPinLockState,
-  isValidPin,
-  nextPinLockState,
-  remainingLockMs,
-  setPin,
-  verifyPin,
-} from '../wallet/pin';
+import { clearedPinLockState, isValidPin, nextPinLockState, remainingLockMs } from '../wallet/pin';
+import { createPromptGuard, withBiometricPrompt } from '../wallet/prompt-guard';
 import {
   clearAllWalletData,
   clearBiometricDek,
   defaultSettings,
   hasPersistedWallet,
-  loadBiometricDek,
   loadSettings,
-  loadStoredVault,
   saveSplitBackupAt,
   saveBiometricDek,
-  saveEncryptedVault,
   saveSettings,
+  secureVaultStore,
   type SettingsRecord,
 } from '../wallet/storage';
 import { SOLANA_ENABLED } from '../wallet/solana/config';
 import { clearSolanaKeyCache, deriveSolanaAddress } from '../wallet/solana/derive';
 import {
-  encryptVaultPq,
-  tryUpgradeToPq,
-  isVaultV1,
-  migrateVaultV1,
-  rewrapVault,
-  tryDecryptVault,
-  tryOpenVaultWithDek,
-} from '../wallet/vault-crypto';
+  changePinCore,
+  createVault,
+  unlockWithBiometricsCore,
+  unlockWithPinCore,
+  type BiometricResult,
+  type UnlockResult,
+} from '../wallet/vault-session';
+
+/** Biometric unlock outcome for the unlock screen. */
+export type BiometricUnlockResult = 'ok' | 'cancelled' | 'unavailable' | 'needs-pin';
+
+/** Shown when a v4 vault exists but this phone's secure keys are gone (OS keystore reset, restored backup). */
+export const DEVICE_KEYS_MISSING_MESSAGE =
+  "This phone's secure storage no longer has the keys for this wallet, so it cannot be opened here. Restore it with your recovery phrase or split backup (Settings > Reset, then Import).";
+
+const store = secureVaultStore;
 
 export type Phase =
   | 'booting'
@@ -92,7 +92,7 @@ type WalletContextValue = {
   importMnemonic: (phrase: string) => Promise<void>;
   finalizeSetup: (pin: string, enableBiometrics: boolean) => Promise<void>;
   unlockWithPin: (pin: string) => Promise<boolean>;
-  unlockWithBiometrics: () => Promise<boolean>;
+  unlockWithBiometrics: () => Promise<BiometricUnlockResult>;
   lock: () => void;
   setSelectedChain: (chainId: ChainId) => Promise<void>;
   setBiometricsEnabled: (enabled: boolean) => Promise<void>;
@@ -125,6 +125,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const settingsRef = useRef(settings);
   const hiddenAtRef = useRef<number | null>(null);
   const lockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const promptGuardRef = useRef(createPromptGuard());
 
   settingsRef.current = settings;
 
@@ -214,6 +215,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const handleAppHidden = useCallback(() => {
+    if (promptGuardRef.current.isSuppressed()) {
+      // A biometric sheet makes the OS report the app as inactive. Not a real background.
+      return;
+    }
     const delay = autoLockMs(settingsRef.current.autoLock);
     hiddenAtRef.current = Date.now();
     clearLockTimer();
@@ -227,6 +232,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, [clearLockTimer, lock]);
 
   const handleAppVisible = useCallback(() => {
+    if (promptGuardRef.current.isSuppressed()) {
+      return;
+    }
     const delay = autoLockMs(settingsRef.current.autoLock);
     const hiddenAt = hiddenAtRef.current;
     hiddenAtRef.current = null;
@@ -340,13 +348,62 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     return true;
   }, []);
 
-  const persistDekIfNeeded = useCallback(async (dek: Uint8Array | null, bioEnabled: boolean) => {
-    if (bioEnabled && dek) {
-      await saveBiometricDek(dek);
-      return;
-    }
+  /** Run an OS biometric prompt (or gated keychain read) with the auto-lock guard held. */
+  const guarded = useCallback(<T,>(run: () => Promise<T>, onError: T) => withBiometricPrompt<T>(promptGuardRef.current, run, onError), []);
+
+  /** Store the vault key behind OS biometrics. Android shows the system prompt here. False if cancelled/unavailable. */
+  const storeGatedDek = useCallback(
+    async (dek: Uint8Array, prompt: string) =>
+      guarded(async () => {
+        if (!dek.length) return false;
+        if (Platform.OS === 'ios') {
+          // iOS creates the gated item without a prompt; ask first so turning it on proves who is holding the phone.
+          if (!(await authenticateBiometrics(prompt))) return false;
+        }
+        await saveBiometricDek(dek, prompt);
+        return true;
+      }, false),
+    [guarded],
+  );
+
+  const turnOffBiometrics = useCallback(async () => {
     await clearBiometricDek();
-  }, []);
+    await patchSettings({ biometricsEnabled: false, biometricGated: false });
+  }, [patchSettings]);
+
+  /** After a good PIN: keep biometric unlock on by re-storing a gated copy when the vault changed or none exists. */
+  const refreshGatedDek = useCallback(
+    async (result: Extract<UnlockResult, { status: 'ok' }>) => {
+      if (!settingsRef.current.biometricsEnabled) return;
+      if (settingsRef.current.biometricGated && result.migratedFrom === null) return;
+      const ok = await storeGatedDek(result.opened.dek, 'Keep biometric unlock on');
+      if (ok) await patchSettings({ biometricGated: true });
+      else await turnOffBiometrics();
+    },
+    [patchSettings, storeGatedDek, turnOffBiometrics],
+  );
+
+  /** The only PIN check: open the vault (scrypt + device keys). Applies lockout. Migrates old vaults. */
+  const openWithPin = useCallback(
+    async (pin: string): Promise<UnlockResult> => {
+      if (!assertPinAvailable()) return { status: 'wrong-pin' };
+      if (!isValidPin(pin)) {
+        await notePinFailure();
+        return { status: 'wrong-pin' };
+      }
+      const result = await unlockWithPinCore(store, pin, {
+        onMigrationError: (error) =>
+          logger.warn('Vault upgrade failed; old vault kept', { message: error instanceof Error ? error.message : 'unknown' }),
+      });
+      if (result.status === 'wrong-pin') await notePinFailure();
+      if (result.status === 'ok') {
+        await notePinSuccess();
+        if (result.migratedFrom !== null) logger.info('Vault upgraded to v4', { from: result.migratedFrom });
+      }
+      return result;
+    },
+    [assertPinAvailable, notePinFailure, notePinSuccess],
+  );
 
   const finalizeSetup = useCallback(
     async (pin: string, enableBiometrics: boolean) => {
@@ -356,14 +413,12 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       if (!isValidPin(pin)) {
         throw new Error('PIN must be 6 digits');
       }
-      const sealed = await encryptVaultPq(pending.mnemonic, pending.address, pin);
-      await setPin(pin);
-      await saveEncryptedVault(sealed.vault);
-      const bio = enableBiometrics && biometricsReady;
-      await persistDekIfNeeded(sealed.dek, bio);
+      const sealed = await createVault(store, pending.mnemonic, pending.address, pin);
+      const bio = enableBiometrics && biometricsReady ? await storeGatedDek(sealed.dek, 'Turn on biometric unlock') : false;
       const nextSettings: SettingsRecord = {
         ...settingsRef.current,
         biometricsEnabled: bio,
+        biometricGated: bio,
         backupCompleted: true,
         ...clearedPinLockState(),
       };
@@ -375,85 +430,51 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         dek: sealed.dek,
       });
     },
-    [biometricsReady, pending, persistDekIfNeeded, persistSession, persistSettings],
+    [biometricsReady, pending, persistSession, persistSettings, storeGatedDek],
   );
 
   const unlockWithPin = useCallback(
     async (pin: string) => {
-      if (!assertPinAvailable()) {
+      const result = await openWithPin(pin);
+      if (result.status === 'device-keys-missing') {
+        throw new Error(DEVICE_KEYS_MISSING_MESSAGE);
+      }
+      if (result.status !== 'ok') {
         return false;
       }
-      const ok = await verifyPin(pin);
-      if (!ok) {
-        await notePinFailure();
-        return false;
+      try {
+        await refreshGatedDek(result);
+      } catch (error) {
+        // Biometric re-enrolment is best effort. It must never block a correct PIN.
+        logger.warn('Biometric key refresh failed', { message: error instanceof Error ? error.message : 'unknown' });
       }
-      const vault = await loadStoredVault();
-      if (!vault) {
-        await notePinFailure();
-        return false;
-      }
-      if (isVaultV1(vault)) {
-        const sealed = await migrateVaultV1(vault, pin);
-        await saveEncryptedVault(sealed.vault);
-        await persistDekIfNeeded(sealed.dek, settingsRef.current.biometricsEnabled);
-        await notePinSuccess();
-        await persistSession({
-          mnemonic: vault.mnemonic,
-          address: vault.address,
-          dek: sealed.dek,
-        });
-        return true;
-      }
-      const opened = await tryDecryptVault(vault, pin);
-      if (!opened) {
-        await notePinFailure();
-        return false;
-      }
-      // Auto-migrate v2 -> v3 (post-quantum layer). Best effort: a failure never blocks unlock.
-      const upgraded = tryUpgradeToPq(vault, opened);
-      if (upgraded) {
-        try {
-          await saveEncryptedVault(upgraded);
-        } catch {
-          // keep the working v2 record
-        }
-      }
-      await persistDekIfNeeded(opened.dek, settingsRef.current.biometricsEnabled);
-      await notePinSuccess();
-      await persistSession(opened);
+      await persistSession({ ...result.opened, dek: result.opened.dek.length ? result.opened.dek : null });
       return true;
     },
-    [assertPinAvailable, notePinFailure, notePinSuccess, persistDekIfNeeded, persistSession],
+    [openWithPin, persistSession, refreshGatedDek],
   );
 
-  const unlockWithBiometrics = useCallback(async () => {
-    if (!settingsRef.current.biometricsEnabled) {
-      return false;
+  const runBiometric = useCallback(
+    async (prompt: string): Promise<BiometricResult> => {
+      if (!settingsRef.current.biometricsEnabled) return { status: 'unavailable' };
+      const r = await guarded(() => unlockWithBiometricsCore(store, prompt), { status: 'cancelled' } as BiometricResult);
+      if (r.status === 'unavailable') await turnOffBiometrics();
+      if (r.status === 'needs-pin') await patchSettings({ biometricGated: false });
+      return r;
+    },
+    [guarded, patchSettings, turnOffBiometrics],
+  );
+
+  const unlockWithBiometrics = useCallback(async (): Promise<BiometricUnlockResult> => {
+    try {
+      const r = await runBiometric('Unlock BoreDefi Wallet');
+      if (r.status !== 'ok') return r.status;
+      await persistSession(r.opened);
+      return 'ok';
+    } catch {
+      return 'cancelled';
     }
-    const ok = await authenticateBiometrics();
-    if (!ok) {
-      return false;
-    }
-    const vault = await loadStoredVault();
-    if (!vault) {
-      return false;
-    }
-    if (isVaultV1(vault)) {
-      await persistSession({ mnemonic: vault.mnemonic, address: vault.address, dek: null });
-      return true;
-    }
-    const dek = await loadBiometricDek();
-    if (!dek) {
-      return false;
-    }
-    const opened = tryOpenVaultWithDek(vault, dek);
-    if (!opened) {
-      return false;
-    }
-    await persistSession(opened);
-    return true;
-  }, [persistSession]);
+  }, [persistSession, runBiometric]);
 
   const setSelectedChain = useCallback(
     async (chainId: ChainId) => {
@@ -464,16 +485,20 @@ export function WalletProvider({ children }: { children: ReactNode }) {
 
   const setBiometricsEnabled = useCallback(
     async (enabled: boolean) => {
-      if (enabled) {
-        const ok = await authenticateBiometrics('Enable biometric unlock');
-        if (!ok) {
-          return;
-        }
+      if (!enabled) {
+        await turnOffBiometrics();
+        return;
       }
-      await patchSettings({ biometricsEnabled: enabled });
-      await persistDekIfNeeded(session?.dek ?? null, enabled);
+      const dek = session?.dek;
+      if (!dek || !dek.length) {
+        return;
+      }
+      const ok = await storeGatedDek(dek, 'Turn on biometric unlock');
+      if (ok) {
+        await patchSettings({ biometricsEnabled: true, biometricGated: true });
+      }
     },
-    [patchSettings, persistDekIfNeeded, session?.dek],
+    [patchSettings, session?.dek, storeGatedDek, turnOffBiometrics],
   );
 
   const setAutoLock = useCallback(
@@ -502,143 +527,76 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       if (!isValidPin(newPin) || !assertPinAvailable()) {
         return false;
       }
-      const ok = await verifyPin(oldPin);
-      if (!ok) {
-        await notePinFailure();
+      let result: UnlockResult;
+      try {
+        result = await changePinCore(store, oldPin, newPin);
+      } catch (error) {
+        logger.warn('PIN change failed; old PIN still works', { message: error instanceof Error ? error.message : 'unknown' });
         return false;
       }
-      const vault = await loadStoredVault();
-      if (!vault) {
+      if (result.status !== 'ok') {
+        if (result.status === 'wrong-pin') await notePinFailure();
         return false;
       }
-      const sealed = isVaultV1(vault)
-        ? await migrateVaultV1(vault, newPin)
-        : await rewrapVault(vault, oldPin, newPin);
-      if (!sealed) {
-        await notePinFailure();
-        return false;
-      }
-      await setPin(newPin);
-      await saveEncryptedVault(sealed.vault);
-      await persistDekIfNeeded(sealed.dek, settingsRef.current.biometricsEnabled);
       await notePinSuccess();
+      // Same vault key as before, so a gated biometric copy stays valid; refresh only if the vault was migrated.
+      await refreshGatedDek(result).catch(() => undefined);
       if (session) {
-        setSession({ ...session, dek: sealed.dek });
+        setSession({ ...session, dek: result.opened.dek });
       }
       return true;
     },
-    [assertPinAvailable, notePinFailure, notePinSuccess, persistDekIfNeeded, session],
+    [assertPinAvailable, notePinFailure, notePinSuccess, refreshGatedDek, session],
   );
 
   const createSplitBackupFiles = useCallback(
     async (pin: string, holders: HolderInput[]) => {
-      if (!assertPinAvailable()) {
+      const result = await openWithPin(pin);
+      if (result.status !== 'ok') {
         return null;
       }
-      const ok = await verifyPin(pin);
-      if (!ok) {
-        await notePinFailure();
-        return null;
-      }
-      const stored = await loadStoredVault();
-      if (!stored || isVaultV1(stored)) {
-        return null;
-      }
-      const opened = await tryDecryptVault(stored, pin);
-      if (!opened) {
-        await notePinFailure();
-        return null;
-      }
-      let vault = stored;
-      const upgraded = tryUpgradeToPq(stored, opened);
-      if (upgraded) {
-        vault = upgraded;
-        await saveEncryptedVault(upgraded);
-      }
-      await notePinSuccess();
-      const made = await createSplitBackup(vault, opened.dek, holders, 2);
-      await saveSplitBackupAt(Date.now());
-      logger.info('Split backup created', { holders: holders.length });
+      // v2 backup: the file holds only the phrase encrypted under a fresh key that exists only as the shares.
+      const made = await createSplitBackupV2({ mnemonic: result.opened.mnemonic, address: result.opened.address }, holders, 2);
+      await saveSplitBackupAt(Date.now(), 2);
+      logger.info('Split backup created', { holders: holders.length, format: 2 });
       return { backup: JSON.stringify(made.backup), shares: made.shares.map((x) => JSON.stringify(x)) };
     },
-    [assertPinAvailable, notePinFailure, notePinSuccess],
+    [openWithPin],
   );
 
-  const revealMnemonic = useCallback(async (pin: string) => {
-    if (!assertPinAvailable()) {
-      return null;
-    }
-    const ok = await verifyPin(pin);
-    if (!ok) {
-      await notePinFailure();
-      return null;
-    }
-    if (session?.mnemonic) {
-      await notePinSuccess();
-      return session.mnemonic;
-    }
-    const vault = await loadStoredVault();
-    if (!vault) {
-      return null;
-    }
-    if (isVaultV1(vault)) {
-      await notePinSuccess();
-      return vault.mnemonic;
-    }
-    const opened = await tryDecryptVault(vault, pin);
-    if (!opened) {
-      await notePinFailure();
-      return null;
-    }
-    await notePinSuccess();
-    return opened.mnemonic;
-  }, [assertPinAvailable, notePinFailure, notePinSuccess, session?.mnemonic]);
+  const revealMnemonic = useCallback(
+    async (pin: string) => {
+      const result = await openWithPin(pin);
+      return result.status === 'ok' ? result.opened.mnemonic : null;
+    },
+    [openWithPin],
+  );
 
   const revealWithBiometrics = useCallback(async () => {
-    if (!settingsRef.current.biometricsEnabled) {
-      return null;
-    }
-    const ok = await authenticateBiometrics('Reveal recovery phrase');
-    if (!ok) {
-      return null;
-    }
-    if (session?.mnemonic) {
-      return session.mnemonic;
-    }
-    const vault = await loadStoredVault();
-    if (!vault) {
-      return null;
-    }
-    if (isVaultV1(vault)) {
-      return vault.mnemonic;
-    }
-    const dek = session?.dek ?? (await loadBiometricDek());
-    if (!dek) {
-      return null;
-    }
-    return tryOpenVaultWithDek(vault, dek)?.mnemonic ?? null;
-  }, [session?.dek, session?.mnemonic]);
+    const r = await runBiometric('Reveal recovery phrase');
+    return r.status === 'ok' ? r.opened.mnemonic : null;
+  }, [runBiometric]);
 
-  const resetWallet = useCallback(async (pin: string) => {
-    if (!assertPinAvailable()) {
-      return false;
-    }
-    const ok = await verifyPin(pin);
-    if (!ok) {
-      await notePinFailure();
-      return false;
-    }
-    await clearAllWalletData();
-    clearSolanaKeyCache();
-    setSession(null);
-    setPending(null);
-    await persistSettings({
-      ...defaultSettings,
-      selectedChainId: DEFAULT_CHAIN_ID,
-    });
-    setPhase('welcome');
-    return true;
-  }, [assertPinAvailable, notePinFailure, persistSettings]);
+  const resetWallet = useCallback(
+    async (pin: string) => {
+      const result = await openWithPin(pin);
+      // A vault whose device keys are gone can never be opened again, so it can be reset without the PIN.
+      if (result.status !== 'ok' && result.status !== 'device-keys-missing') {
+        return false;
+      }
+      await clearAllWalletData();
+      clearSolanaKeyCache();
+      setSession(null);
+      setPending(null);
+      await persistSettings({
+        ...defaultSettings,
+        selectedChainId: DEFAULT_CHAIN_ID,
+      });
+      setPhase('welcome');
+      return true;
+    },
+    [openWithPin, persistSettings],
+  );
 
   const reauthenticate = useCallback(
     async ({ pin, reason }: { pin?: string; reason: string }) => {
@@ -646,23 +604,12 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         return false;
       }
       if (pin !== undefined) {
-        if (!assertPinAvailable()) {
-          return false;
-        }
-        const ok = await verifyPin(pin);
-        if (!ok) {
-          await notePinFailure();
-          return false;
-        }
-        await notePinSuccess();
-        return true;
+        return (await openWithPin(pin)).status === 'ok';
       }
-      if (!settingsRef.current.biometricsEnabled) {
-        return false;
-      }
-      return authenticateBiometrics(reason);
+      // Device-level check: the OS biometric prompt must release the gated vault key, and that key must open the vault.
+      return (await runBiometric(reason)).status === 'ok';
     },
-    [assertPinAvailable, notePinFailure, notePinSuccess, session],
+    [openWithPin, runBiometric, session],
   );
 
   const value = useMemo<WalletContextValue>(

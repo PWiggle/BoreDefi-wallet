@@ -7,7 +7,7 @@ import { Screen } from '../components/Screen';
 import { useThemedStyles, useTheme, type Theme } from '../context/ThemeContext';
 import { useWallet } from '../context/WalletContext';
 import type { MainNavigation } from '../navigation';
-import { assessReadiness, type Readiness } from '../wallet/readiness';
+import { assessReadiness, READINESS_FOOTER, type Readiness } from '../wallet/readiness';
 import { fetchEvmNonces, fetchSolanaUsed } from '../wallet/readiness-runtime';
 import { BITCOIN_ENABLED } from '../wallet/bitcoin/config';
 import { scanAccount, summarizeBtc } from '../wallet/bitcoin/account';
@@ -15,7 +15,7 @@ import { btcAccount } from '../wallet/bitcoin/derive';
 import { createEsplora } from '../wallet/bitcoin/esplora';
 import { mnemonicToSeed } from '../wallet/mnemonic';
 import { SOLANA_ENABLED } from '../wallet/solana/config';
-import { loadSplitBackupAt, loadStoredVault } from '../wallet/storage';
+import { loadSplitBackupAt, loadSplitBackupVersion, loadStoredVault } from '../wallet/storage';
 
 function styles({ colors, type, spacing }: Theme) {
   return {
@@ -41,9 +41,10 @@ export function ReadinessScreen() {
   const run = useCallback(async () => {
     if (!address) return;
     setLoading(true);
-    const [vault, splitBackupAt, evmNonces, solUsed] = await Promise.all([
+    const [vault, splitBackupAt, splitBackupVersion, evmNonces, solUsed] = await Promise.all([
       loadStoredVault(),
       loadSplitBackupAt(),
+      loadSplitBackupVersion(),
       fetchEvmNonces(address),
       SOLANA_ENABLED && solanaAddress ? fetchSolanaUsed(solanaAddress) : Promise.resolve(undefined),
     ]);
@@ -55,7 +56,7 @@ export function ReadinessScreen() {
         btc = null;
       }
     }
-    setR(assessReadiness({ vault, splitBackupAt, evmNonces, solanaUsed: solUsed, btc }));
+    setR(assessReadiness({ vault, splitBackupAt, splitBackupVersion, evmNonces, solanaUsed: solUsed, btc }));
     setLoading(false);
   }, [address, solanaAddress, session]);
 
@@ -87,10 +88,10 @@ export function ReadinessScreen() {
             <Text key={s} style={st.step}>• {s}</Text>
           ))}
           {r.items.some((i) => i.id === 'backup' && i.status === 'attention') ? (
-            <Button label="Set up split backup" onPress={() => nav.navigate('SplitBackup')} />
+            <Button label={r.items.some((i) => i.id === 'backup' && /old format/.test(i.detail)) ? 'Make a new split backup' : 'Set up split backup'} onPress={() => nav.navigate('SplitBackup')} />
           ) : null}
           <Text style={st.honest}>{r.honesty}</Text>
-          <Text style={st.honest}>BoreDefi is one of the first quantum-ready mobile wallets. It protects your keys and backups now and is ready when chains switch.</Text>
+          <Text style={st.honest}>{READINESS_FOOTER}</Text>
         </>
       ) : (
         <Text style={st.detail}>Checking…</Text>

@@ -14,11 +14,21 @@ import {
   type StoredVault,
   type VaultV2Record,
 } from './vault-crypto';
+import { decodeDeviceKeys, encodeDeviceKeys, type DeviceKeys, type VaultV4Record } from './vault-v4';
+import { parseAnyVault, type AnyVault, type GatedDekRead, type LegacyPinRecord, type VaultStore } from './vault-session';
 
 const VAULT_KEY = 'boredefi.vault.v1';
 const PIN_KEY = 'boredefi.pin.v1';
 const SETTINGS_KEY = 'boredefi.settings.v1';
+/** Old biometric copy of the vault key (no OS gate). Deleted on the next PIN unlock. */
 const DEK_KEY = 'boredefi.vault.dek';
+/** Vault v4 device key + post-quantum KEM secret. Own keychain service / Keystore alias, this device only. */
+const DEVICE_KEYS_KEY = 'boredefi.vault.devicekeys.v4';
+const DEVICE_KEYS_SERVICE = 'boredefi.devicekeys.v4';
+/** Biometric copy of the vault key, gated by OS biometrics (Android Keystore user auth / iOS biometry). */
+const BIO_DEK_KEY = 'boredefi.vault.dek.bio.v4';
+const BIO_KEYCHAIN_SERVICE = 'boredefi.biometric.v4';
+const SPLIT_BACKUP_VER_KEY = 'boredefi.splitbackup.ver.v1';
 const NFT_REVEAL_KEY = 'boredefi.nft.revealed.v1';
 const NFT_HIDDEN_KEY = 'boredefi.nft.hidden.v1';
 const NFT_IMPORT_KEY = 'boredefi.nft.imported.v1';
@@ -28,6 +38,20 @@ const PROTECTED_POLICY_KEY = 'boredefi.protected.policy.v1';
 const secureOptions: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
 };
+
+const deviceKeyOptions: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+  keychainService: DEVICE_KEYS_SERVICE,
+};
+
+function bioOptions(prompt?: string): SecureStore.SecureStoreOptions {
+  return {
+    keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+    keychainService: BIO_KEYCHAIN_SERVICE,
+    requireAuthentication: true,
+    ...(prompt ? { authenticationPrompt: prompt } : {}),
+  };
+}
 
 const webMemory = new Map<string, string>();
 
@@ -79,6 +103,8 @@ export type PinRecord = {
 
 export type SettingsRecord = {
   biometricsEnabled: boolean;
+  /** True once the vault key is stored behind OS biometrics (requireAuthentication) for the current vault. */
+  biometricGated: boolean;
   selectedChainId: ChainId;
   backupCompleted: boolean;
   autoLock: AutoLockMode;
@@ -90,6 +116,7 @@ export type SettingsRecord = {
 
 export const defaultSettings: SettingsRecord = {
   biometricsEnabled: false,
+  biometricGated: false,
   selectedChainId: DEFAULT_CHAIN_ID,
   backupCompleted: false,
   autoLock: DEFAULT_AUTO_LOCK,
@@ -111,7 +138,13 @@ function parseJson<T>(raw: string | null): T | null {
   }
 }
 
-export async function loadStoredVault(): Promise<StoredVault | null> {
+/** Any vault format (v1 plaintext, v2/v3 PIN-only, v4 three-lock). */
+export async function loadStoredVault(): Promise<AnyVault | null> {
+  return parseAnyVault(parseJson<unknown>(await readItem(VAULT_KEY)));
+}
+
+/** Only v1-v3 records (used by the legacy-format helpers). */
+export async function loadLegacyStoredVault(): Promise<StoredVault | null> {
   return parseStoredVault(parseJson<unknown>(await readItem(VAULT_KEY)));
 }
 
@@ -124,7 +157,7 @@ export async function loadVault(): Promise<{ version: 1; address: string; mnemon
   return vault;
 }
 
-export async function saveEncryptedVault(vault: VaultV2Record): Promise<void> {
+export async function saveEncryptedVault(vault: VaultV2Record | VaultV4Record): Promise<void> {
   await writeItem(VAULT_KEY, JSON.stringify(vault));
 }
 
@@ -136,9 +169,6 @@ export async function loadPinRecord(): Promise<PinRecord | null> {
   return parseJson<PinRecord>(await readItem(PIN_KEY));
 }
 
-export async function savePinRecord(record: PinRecord): Promise<void> {
-  await writeItem(PIN_KEY, JSON.stringify(record));
-}
 
 const SPLIT_BACKUP_KEY = 'boredefi.splitbackup.at.v1';
 
@@ -148,8 +178,18 @@ export async function loadSplitBackupAt(): Promise<number | null> {
   return Number.isFinite(n) ? n : null;
 }
 
-export async function saveSplitBackupAt(at: number): Promise<void> {
+export async function saveSplitBackupAt(at: number, version = 2): Promise<void> {
   await writeItem(SPLIT_BACKUP_KEY, String(at));
+  await writeItem(SPLIT_BACKUP_VER_KEY, String(version));
+}
+
+/** Format of the last split backup made here: 2 = current; 1 = older format (re-make it); null = none. */
+export async function loadSplitBackupVersion(): Promise<number | null> {
+  const at = await loadSplitBackupAt();
+  if (at === null) return null;
+  const raw = await readItem(SPLIT_BACKUP_VER_KEY);
+  const n = raw ? Number(raw) : 1;
+  return Number.isInteger(n) && n > 0 ? n : 1;
 }
 
 const BTC_SHOWN_KEY = 'boredefi.btc.lastshown.v1';
@@ -171,6 +211,7 @@ export async function loadSettings(): Promise<SettingsRecord> {
   }
   return {
     biometricsEnabled: Boolean(stored.biometricsEnabled),
+    biometricGated: Boolean(stored.biometricGated),
     selectedChainId: parseChainId(stored.selectedChainId ?? DEFAULT_CHAIN_ID) ?? DEFAULT_CHAIN_ID,
     backupCompleted: Boolean(stored.backupCompleted),
     autoLock: normalizeAutoLock(stored.autoLock),
@@ -185,29 +226,116 @@ export async function saveSettings(settings: SettingsRecord): Promise<void> {
   await writeItem(SETTINGS_KEY, JSON.stringify(settings));
 }
 
-export async function saveBiometricDek(dek: Uint8Array): Promise<void> {
+/** True when this device can hold an OS biometric-gated secret (strong biometrics enrolled). */
+export function canUseGatedBiometricStore(): boolean {
+  if (isWebStorage()) {
+    return false;
+  }
+  try {
+    return SecureStore.canUseBiometricAuthentication();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Save the vault key behind OS biometrics (requireAuthentication). Android shows the system biometric prompt
+ * here; iOS creates the item silently and asks on every read. Throws if cancelled or unavailable.
+ */
+export async function saveBiometricDek(dek: Uint8Array, prompt = 'Turn on biometric unlock'): Promise<void> {
   if (isWebStorage()) {
     return;
   }
-  await writeItem(DEK_KEY, dekToHex(dek));
+  // iOS asks for biometrics when *updating* a gated item, so delete first and create fresh.
+  await SecureStore.deleteItemAsync(BIO_DEK_KEY, bioOptions()).catch(() => undefined);
+  await SecureStore.setItemAsync(BIO_DEK_KEY, dekToHex(dek), bioOptions(prompt));
+  await clearLegacyBiometricDek();
 }
 
-export async function loadBiometricDek(): Promise<Uint8Array | null> {
+/** Read the gated vault key. The OS shows the biometric prompt; app code cannot skip it. */
+export async function loadBiometricDek(prompt = 'Unlock BoreDefi Wallet'): Promise<GatedDekRead> {
   if (isWebStorage()) {
-    return null;
+    return { status: 'missing' };
   }
-  const hex = await readItem(DEK_KEY);
-  return hex ? hexToDek(hex) : null;
+  let hex: string | null;
+  try {
+    hex = await SecureStore.getItemAsync(BIO_DEK_KEY, bioOptions(prompt));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (/invalidat|no biometrics|not enrolled|no hardware|unsupported|permanently/i.test(message)) {
+      return { status: 'missing' };
+    }
+    return { status: 'cancelled' };
+  }
+  const dek = hex ? hexToDek(hex) : null;
+  return dek ? { status: 'ok', dek } : { status: 'missing' };
 }
 
 export async function clearBiometricDek(): Promise<void> {
-  await removeItem(DEK_KEY);
+  if (isWebStorage()) {
+    return;
+  }
+  await SecureStore.deleteItemAsync(BIO_DEK_KEY, bioOptions()).catch(() => undefined);
+  await clearLegacyBiometricDek();
 }
+
+export async function clearLegacyBiometricDek(): Promise<void> {
+  await removeItem(DEK_KEY).catch(() => undefined);
+}
+
+export async function loadDeviceKeys(): Promise<DeviceKeys | null> {
+  if (isWebStorage()) {
+    return decodeDeviceKeys(await readItem(DEVICE_KEYS_KEY));
+  }
+  try {
+    return decodeDeviceKeys(await SecureStore.getItemAsync(DEVICE_KEYS_KEY, deviceKeyOptions));
+  } catch {
+    return null;
+  }
+}
+
+export async function saveDeviceKeys(keys: DeviceKeys): Promise<void> {
+  if (isWebStorage()) {
+    await writeItem(DEVICE_KEYS_KEY, encodeDeviceKeys(keys));
+    return;
+  }
+  await SecureStore.setItemAsync(DEVICE_KEYS_KEY, encodeDeviceKeys(keys), deviceKeyOptions);
+}
+
+async function clearDeviceKeys(): Promise<void> {
+  if (isWebStorage()) {
+    await removeItem(DEVICE_KEYS_KEY);
+    return;
+  }
+  await SecureStore.deleteItemAsync(DEVICE_KEYS_KEY, deviceKeyOptions).catch(() => undefined);
+}
+
+export async function clearLegacyPinRecord(): Promise<void> {
+  await removeItem(PIN_KEY).catch(() => undefined);
+}
+
+/** The storage the vault lifecycle (vault-session.ts) runs on in the app. */
+export const secureVaultStore: VaultStore = {
+  loadVaultRaw: async () => parseJson<unknown>(await readItem(VAULT_KEY)),
+  saveVaultRaw: (vault) => writeItem(VAULT_KEY, JSON.stringify(vault)),
+  loadDeviceKeys,
+  saveDeviceKeys,
+  loadLegacyPinRecord: async () => parseJson<LegacyPinRecord>(await readItem(PIN_KEY)),
+  clearLegacyPinRecord,
+  clearLegacyBiometricDek,
+  loadGatedDek: loadBiometricDek,
+  clearGatedDek: async () => {
+    if (!isWebStorage()) await SecureStore.deleteItemAsync(BIO_DEK_KEY, bioOptions()).catch(() => undefined);
+  },
+};
 
 export async function hasPersistedWallet(): Promise<boolean> {
   const vault = await loadStoredVault();
-  const pin = await loadPinRecord();
-  return Boolean(vault && pin);
+  if (!vault) {
+    return false;
+  }
+  // A v1 plaintext vault can only be unlocked with its old PIN record; v2+ prove the PIN by decrypting.
+  return vault.version === 1 ? Boolean(await loadPinRecord()) : true;
 }
 
 export async function loadRevealedNfts(): Promise<string[]> {
@@ -251,6 +379,10 @@ export async function clearAllWalletData(): Promise<void> {
     removeItem(PIN_KEY),
     removeItem(SETTINGS_KEY),
     removeItem(DEK_KEY),
+    clearBiometricDek(),
+    clearDeviceKeys(),
+    removeItem(SPLIT_BACKUP_KEY),
+    removeItem(SPLIT_BACKUP_VER_KEY),
     removeItem(NFT_REVEAL_KEY),
     removeItem(NFT_HIDDEN_KEY),
     removeItem(NFT_IMPORT_KEY),
