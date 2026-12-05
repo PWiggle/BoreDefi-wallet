@@ -8,7 +8,7 @@ import { ErrorBanner } from '../components/ErrorBanner';
 import { Screen } from '../components/Screen';
 import { useTheme, useThemedStyles, type Theme } from '../context/ThemeContext';
 import { useWallet } from '../context/WalletContext';
-import { checkPassphrase } from '../wallet/split-backup';
+import { checkPassphrase, generatePassphrase, MIN_PASSPHRASE_LEN } from '../wallet/split-backup';
 
 function styles({ colors, type, spacing, field }: Theme) {
   return {
@@ -33,6 +33,12 @@ export function SplitBackupScreen() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ backup: string; shares: string[] } | null>(null);
   const [qr, setQr] = useState<number | null>(null);
+  /** Which holders got a generated passphrase (shown once so it can be written down for that holder). */
+  const [shown, setShown] = useState<boolean[]>([false, false, false]);
+  const generate = (i: number) => {
+    setPass(pass.map((l, j) => (j === i ? generatePassphrase() : l)));
+    setShown(shown.map((v, j) => (j === i ? true : v)));
+  };
 
   const create = async () => {
     setError(null);
@@ -52,13 +58,14 @@ export function SplitBackupScreen() {
     setBusy(false);
     setPin('');
     setPass(['', '', '']);
+    setShown([false, false, false]);
   };
 
   if (result) {
     return (
       <Screen
         title="Backup ready"
-        subtitle="Any 2 of the 3 shares plus the backup file restore your wallet. One share alone cannot. No recovery words are in these files."
+        subtitle="Any 2 of the 3 shares (with their passphrases) plus the backup file restore your wallet. The backup file alone, or with one share, cannot. Your PIN is not in any of these files."
       >
         <Button label="Share backup file (keep with any holder)" onPress={() => Share.share({ message: result.backup })} />
         {result.shares.map((s, i) => (
@@ -74,6 +81,7 @@ export function SplitBackupScreen() {
           </View>
         ))}
         <Text style={st.note}>Tell each holder their passphrase in person. Do not send passphrase and share together.</Text>
+        <Text style={st.note}>Made a split backup before this update? Delete that old backup file and its shares: the old format could be opened by guessing your PIN.</Text>
       </Screen>
     );
   }
@@ -81,7 +89,7 @@ export function SplitBackupScreen() {
   return (
     <Screen
       title="Split backup (2 of 3)"
-      subtitle="Splits your wallet key into 3 encrypted shares. Each holder gets a passphrase. Your recovery phrase is never shown or put in a file."
+      subtitle="Locks your recovery phrase with a new backup key and splits that key into 3 encrypted shares. Any 2 shares open it; one cannot. Your recovery phrase is never shown, and your PIN is not in any file."
       footer={<Button label="Create shares" loading={busy} onPress={create} />}
     >
       <ErrorBanner message={error} />
@@ -97,9 +105,15 @@ export function SplitBackupScreen() {
             autoCorrect={false}
             value={pass[i]}
             onChangeText={(t) => setPass(pass.map((l, j) => (j === i ? t : l)))}
-            placeholder="Passphrase (10+ characters)"
+            placeholder={`Passphrase (${MIN_PASSPHRASE_LEN}+ characters)`}
             placeholderTextColor={colors.muted}
           />
+          <Button label="Generate a strong passphrase" variant="ghost" onPress={() => generate(i)} />
+          {shown[i] && pass[i] ? (
+            <Text style={st.note} selectable>
+              {labels[i] || NAMES[i]} passphrase: {pass[i]} (write it down for this holder only)
+            </Text>
+          ) : null}
         </View>
       ))}
     </Screen>

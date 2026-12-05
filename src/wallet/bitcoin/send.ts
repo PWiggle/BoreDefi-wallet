@@ -73,3 +73,14 @@ export function buildSignedTx(account: HDKey, plan: Plan, to: string, changeKey:
 }
 
 export { btcKeyAt };
+
+/**
+ * Coins that a send leaves behind on the addresses it spends from. Spending reveals an address's public key, so
+ * anything still sitting there is now on an exposed address: the app offers to sweep it to a fresh address.
+ */
+export function leftoverOnSpentAddresses(all: SpendableUtxo[], plan: Plan): { addresses: string[]; sats: bigint } {
+  const spentAddrs = new Set(plan.inputs.map((u) => u.key.address));
+  const spentIds = new Set(plan.inputs.map((u) => `${u.txid}:${u.vout}`));
+  const left = all.filter((u) => spentAddrs.has(u.key.address) && !spentIds.has(`${u.txid}:${u.vout}`));
+  return { addresses: [...new Set(left.map((u) => u.key.address))], sats: left.reduce((a, u) => a + u.value, 0n) };
+}

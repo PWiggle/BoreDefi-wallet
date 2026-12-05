@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Text } from 'react-native';
+import { AppState, Text } from 'react-native';
 
 import { Button } from '../components/Button';
 import { CoverScreen } from '../components/CoverScreen';
@@ -10,6 +10,10 @@ import { Screen } from '../components/Screen';
 import { useThemedStyles, type Theme } from '../context/ThemeContext';
 import { useWallet } from '../context/WalletContext';
 import { isValidPin } from '../wallet/pin';
+import { createOnce } from '../wallet/prompt-guard';
+
+/** One automatic biometric prompt per cold start; after that only the "Use biometrics" button (PR #14 fix). */
+const autoBiometricPrompt = createOnce();
 
 function unlockStyles({ type }: Theme) {
   return {
@@ -35,14 +39,26 @@ export function UnlockScreen() {
 
   const tryBiometrics = async () => {
     setError(null);
-    const ok = await unlockWithBiometrics();
-    if (!ok) {
+    let result: Awaited<ReturnType<typeof unlockWithBiometrics>> = 'cancelled';
+    try {
+      result = await unlockWithBiometrics();
+    } catch {
+      result = 'cancelled';
+    }
+    if (result === 'cancelled') {
       setError('Biometric unlock was cancelled or failed. Use your PIN to decrypt the vault.');
+    } else if (result === 'needs-pin') {
+      setError('Enter your PIN once to finish a security upgrade. Biometric unlock works again after that.');
+    } else if (result === 'unavailable') {
+      setError('Biometric unlock is off for this wallet. Use your PIN, then turn it back on in Settings.');
     }
   };
 
   useEffect(() => {
-    if (stage !== 'pin' || !settings.biometricsEnabled) {
+    if (stage !== 'pin' || !settings.biometricsEnabled || AppState.currentState !== 'active') {
+      return;
+    }
+    if (!autoBiometricPrompt.take()) {
       return;
     }
     tryBiometrics();
@@ -63,6 +79,11 @@ export function UnlockScreen() {
             setError('Incorrect PIN.');
             setPin('');
           }
+        })
+        .catch((e: unknown) => {
+          // A thrown error must not leave six dots on the pad with nothing happening.
+          setError(e instanceof Error && e.message ? e.message : 'Could not unlock. Try your PIN again.');
+          setPin('');
         })
         .finally(() => {
           submitted.current = false;

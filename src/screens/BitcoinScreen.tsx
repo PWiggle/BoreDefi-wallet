@@ -11,7 +11,7 @@ import { useWallet } from '../context/WalletContext';
 import { collectUtxos, history, netForWallet, pickReceiveIndex, scanAccount, summarizeBtc, type BtcScan } from '../wallet/bitcoin/account';
 import { btcAccount, btcKeyAt, isBtcAddress, type BtcKey } from '../wallet/bitcoin/derive';
 import { createEsplora, type BtcTx, type FeeRates } from '../wallet/bitcoin/esplora';
-import { buildSignedTx, planSend, planSweep, type FeeChoice, type Plan } from '../wallet/bitcoin/send';
+import { buildSignedTx, leftoverOnSpentAddresses, planSend, planSweep, type FeeChoice, type Plan } from '../wallet/bitcoin/send';
 import { btcText, SATS_PER_BTC } from '../wallet/bitcoin/format';
 import { mnemonicToSeed } from '../wallet/mnemonic';
 import { loadBtcLastShown, saveBtcLastShown } from '../wallet/storage';
@@ -53,7 +53,9 @@ export function BitcoinScreen() {
   const [amount, setAmount] = useState('');
   const [fee, setFee] = useState<FeeChoice>('normal');
   const [pin, setPin] = useState('');
-  const [plan, setPlan] = useState<{ plan: Plan; to: string; sweep: boolean } | null>(null);
+  const [plan, setPlan] = useState<{ plan: Plan; to: string; sweep: boolean; leftover?: { addresses: string[]; sats: bigint } } | null>(null);
+  /** After a send: coins still on the address(es) it spent from, whose public key is now visible. */
+  const [afterSend, setAfterSend] = useState<{ addresses: string[]; sats: bigint } | null>(null);
 
   const load = useCallback(async () => {
     if (!session) return;
@@ -84,21 +86,22 @@ export function BitcoinScreen() {
   const exposure = scan ? summarizeBtc(scan) : null;
   const rate = fees ? fees[fee] : null;
 
-  const review = async (sweep: boolean) => {
+  const review = async (sweep: boolean, only?: string[]) => {
     setError(null);
     setInfo(null);
     if (!scan || !accountRef.current || !rate) return setError('Fee rates are not loaded yet. Try again.');
     try {
       const utxos = await collectUtxos(scan, api);
       if (sweep) {
-        const risky = new Set(exposure?.addressesToMove ?? []);
+        const risky = new Set([...(exposure?.addressesToMove ?? []), ...(only ?? [])]);
         const dest = btcKeyAt(accountRef.current, pickReceiveIndex(scan.nextReceiveIndex, await loadBtcLastShown()), false);
         setPlan({ plan: planSweep(utxos.filter((u) => risky.has(u.key.address)), dest.address, rate), to: dest.address, sweep: true });
       } else {
         const sats = parseBtc(amount);
         if (sats === null) return setError('Enter an amount like 0.0005.');
         if (!isBtcAddress(to.trim())) return setError('That is not a valid Bitcoin address.');
-        setPlan({ plan: planSend(utxos, to.trim(), sats, rate), to: to.trim(), sweep: false });
+        const p = planSend(utxos, to.trim(), sats, rate);
+        setPlan({ plan: p, to: to.trim(), sweep: false, leftover: leftoverOnSpentAddresses(utxos, p) });
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not build that payment.');
@@ -120,6 +123,8 @@ export function BitcoinScreen() {
       const { hex, txid } = buildSignedTx(accountRef.current, plan.plan, plan.to, change);
       await api.broadcast(hex);
       setInfo(`Sent. Transaction ${txid.slice(0, 12)}…`);
+      setAfterSend(!plan.sweep && plan.leftover && plan.leftover.sats > 0n ? plan.leftover : null);
+      if (plan.sweep) setAfterSend(null);
       setPlan(null);
       setAmount('');
       setTo('');
@@ -152,7 +157,19 @@ export function BitcoinScreen() {
         </>
       ) : null}
 
-      {exposure && exposure.fundsOnExposed > 0n ? (
+      {afterSend ? (
+        <>
+          <Text style={st.head}>Move the rest to a fresh address?</Text>
+          <Text style={st.note}>
+            This payment revealed the public key of the address it came from. {btcText(afterSend.sats)} is still on that address. A future quantum
+            computer could target visible keys, so moving it to a brand-new address keeps its key hidden.
+          </Text>
+          <Button label="Move the rest to a fresh address" onPress={() => review(true, afterSend.addresses)} disabled={!rate} />
+          <Button label="Not now" variant="ghost" onPress={() => setAfterSend(null)} />
+        </>
+      ) : null}
+
+      {!afterSend && exposure && exposure.fundsOnExposed > 0n ? (
         <>
           <Text style={st.head}>Quantum readiness</Text>
           <Text style={st.note}>{btcText(exposure.fundsOnExposed)} sits on addresses that were reused or have a visible public key. Move it to a fresh address.</Text>

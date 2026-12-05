@@ -6,8 +6,7 @@ import {
   tryDecryptVault, tryOpenVaultWithDek, tryUpgradeToPq,
 } from './vault-crypto';
 import {
-  openFromRecipient, sealToRecipient, signBackup, signDeviceChallenge, unwrapDekWithKem, verifyBackup,
-  verifyDeviceChallenge, verifyPqSignature,
+  signBackup, verifyBackup, verifyPqSignature,
 } from './pq-vault';
 
 // Throwaway test phrase (the well-known BIP39 test vector), never a real wallet.
@@ -60,29 +59,16 @@ test('tamper detection: pq block, public fields and ciphertext', async () => {
   assert.equal(isVaultV3({ ...vault, pq: undefined }), false);
 });
 
-test('ML-DSA-65: device authorization and signed backups verify and reject tampering', async () => {
+// Device-authorization, KEM unwrap and seal-to-recipient helpers were never wired into the app and were removed
+// (audit 2026-12-04). The real hybrid-KEM use is now vault v4 (vault-v4.test.ts).
+test('ML-DSA-65: legacy v1 signed backups verify and reject tampering', async () => {
   const { vault, dek } = await encryptVaultPq(PHRASE, ADDRESS, PIN, ITER);
   const keys = loadPqSecrets(vault, dek)!;
-  const challenge = Uint8Array.from([1, 2, 3, 4]);
-  const auth = signDeviceChallenge(challenge, keys.dsaSecretKey, keys.dsaPublicKey);
-  assert.equal(verifyDeviceChallenge(challenge, auth), true);
-  assert.equal(verifyDeviceChallenge(Uint8Array.from([1, 2, 3, 5]), auth), false);
   const file = signBackup('deadbeef', keys.dsaSecretKey, keys.dsaPublicKey, 1700000000000);
   assert.equal(verifyBackup(file, keys.dsaPublicKey), true);
   assert.equal(verifyBackup({ ...file, payload: 'deadbeee' }), false);
   assert.equal(verifyBackup({ ...file, createdAt: 1 }), false);
   assert.equal(verifyBackup(file, 'aa'), false);
-});
-
-test('hybrid ML-KEM-768+X25519: vault key unwraps via KEM; seal/open to recipient', async () => {
-  const { vault, dek } = await encryptVaultPq(PHRASE, ADDRESS, PIN, ITER);
-  const keys = loadPqSecrets(vault, dek)!;
-  assert.deepEqual(unwrapDekWithKem(vault, keys.kemSecretKey), dek);
-  const msg = new TextEncoder().encode('share-bytes');
-  const sealed = sealToRecipient(msg, keys.kemPublicKey);
-  assert.deepEqual(openFromRecipient(sealed, keys.kemSecretKey), msg);
-  const bad = (sealed[0] === 'a' ? 'b' : 'a') + sealed.slice(1);
-  assert.equal(openFromRecipient(bad, keys.kemSecretKey), null);
 });
 
 test('PIN change keeps the same PQ identity and a valid signature', async () => {

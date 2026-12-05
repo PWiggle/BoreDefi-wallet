@@ -8,11 +8,13 @@ import { useThemedStyles, type Theme } from '../context/ThemeContext';
 import { btcAccount, btcKeyAt } from '../wallet/bitcoin/derive';
 import { buildSignedTx, planSend } from '../wallet/bitcoin/send';
 import { generateMnemonic, mnemonicToSeed } from '../wallet/mnemonic';
-import { openFromRecipient, sealToRecipient, signDeviceChallenge, verifyDeviceChallenge } from '../wallet/pq-vault';
 import { assessShield } from '../wallet/shield';
-import { createSplitBackup, restoreFromShares } from '../wallet/split-backup';
+import { createSplitBackup, createSplitBackupV2, generatePassphrase, restoreAnyBackup, restoreFromSharesV2 } from '../wallet/split-backup';
 import type { TxPreview } from '../wallet/tx-simulate';
-import { addPqLayer, decryptVault, encryptVault, encryptVaultPq, loadPqSecrets, tryDecryptVault, tryOpenVaultWithDek, tryUpgradeToPq } from '../wallet/vault-crypto';
+import { encryptVault, encryptVaultPq } from '../wallet/vault-crypto';
+import { memoryVaultStore } from '../wallet/vault-memory-store';
+import { changePinCore, createVault, legacyPinHash, unlockWithBiometricsCore, unlockWithPinCore, vaultFormat, parseAnyVault } from '../wallet/vault-session';
+import { openVaultV4WithDek } from '../wallet/vault-v4';
 
 /**
  * Proof builds only (EXPO_PUBLIC_PROOF_MODE=1). Runs the post-quantum, split-backup, shield and Bitcoin code on the
@@ -72,33 +74,50 @@ export function ProofPqScreen() {
     try {
       const phrase = generateMnemonic(12);
       const pin = '482916';
-      const created = await time('Create v3 vault (ML-KEM+X25519 + ML-DSA keygen, PBKDF2 210k)', () => encryptVaultPq(phrase, OWNER, pin), (v) => !!v.vault.pq);
-      if (!created) throw new Error('vault');
-      const { vault, dek } = created;
-      await time('UNLOCK: PIN -> PBKDF2 210k -> AES + ML-DSA signature check', () => decryptVault(vault, pin), (o) => o.mnemonic === phrase);
-      await time('Wrong PIN rejected', () => tryDecryptVault(vault, '000000'), (v) => v === null);
-      const v2 = (await encryptVault(phrase, OWNER, pin)).vault;
-      const opened = await decryptVault(v2, pin);
-      const up = await time('v2 -> v3 migration (upgrade existing vault)', () => tryUpgradeToPq(v2, opened), (v) => !!v && !!v.pq);
-      await time('Migrated vault still opens with PIN', () => up && decryptVault(up, pin), (o) => !!o && o.mnemonic === phrase);
-      await time('Tamper (address changed) detected by ML-DSA', () => tryOpenVaultWithDek({ ...vault, address: '0x0000000000000000000000000000000000000001' }, dek), (v) => v === null);
-      const keys = loadPqSecrets(vault, dek)!;
-      const challenge = new Uint8Array([9, 8, 7, 6]);
-      const auth = await time('ML-DSA-65 sign (device authorization)', () => signDeviceChallenge(challenge, keys.dsaSecretKey, keys.dsaPublicKey));
-      await time('ML-DSA-65 verify', () => (auth ? verifyDeviceChallenge(challenge, auth) : false), (v) => v === true);
-      const sealed = await time('ML-KEM-768+X25519 encapsulate + AES seal', () => sealToRecipient(new Uint8Array([1, 2, 3]), keys.kemPublicKey));
-      await time('ML-KEM-768+X25519 decapsulate + open', () => (sealed ? openFromRecipient(sealed, keys.kemSecretKey) : null), (v) => !!v && v.length === 3);
-      const holders = [
-        { label: 'A', passphrase: 'proof passphrase one' },
-        { label: 'B', passphrase: 'proof passphrase two' },
-        { label: 'C', passphrase: 'proof passphrase three' },
-      ];
-      const split = await time('Split backup 2-of-3 (3 x PBKDF2 210k + Shamir + ML-DSA sign)', () => createSplitBackup(vault, dek, holders, 2));
-      if (split) {
-        const r = await time('Restore from shares 1+3 (decrypt, combine, verify, open)', () => restoreFromShares(split.backup, [0, 2].map((i) => ({ file: split.shares[i], passphrase: holders[i].passphrase }))), (v) => v.ok && v.mnemonic === phrase);
-        void r;
-        await time('One share alone cannot restore', () => restoreFromShares(split.backup, [{ file: split.shares[0], passphrase: holders[0].passphrase }]), (v) => !v.ok);
+      // In-memory stand-in for the phone's secure storage; same vault code the app runs.
+      const store = memoryVaultStore();
+      const made = await time('Create v4 vault (scrypt N=2^15 + device key + ML-KEM-768+X25519)', () => createVault(store, phrase, OWNER, pin), (v) => v.vault.version === 4);
+      if (!made) throw new Error('vault');
+      await time('UNLOCK v4 with PIN (scrypt + decapsulate + AES)', () => unlockWithPinCore(store, pin), (r) => r.status === 'ok' && r.opened.mnemonic === phrase);
+      await time('Wrong PIN rejected', () => unlockWithPinCore(store, '000000'), (r) => r.status === 'wrong-pin');
+      const keys = store.deviceKeys;
+      store.deviceKeys = null;
+      await time('Vault record + right PIN but no device keys: cannot open', () => unlockWithPinCore(store, pin), (r) => r.status === 'device-keys-missing');
+      store.deviceKeys = keys;
+      store.gatedDek = made.dek;
+      await time('Biometric path (gated vault key) opens v4', () => unlockWithBiometricsCore(store, 'proof'), (r) => r.status === 'ok' && r.opened.mnemonic === phrase);
+      await time('PIN change keeps the wallet', async () => (await changePinCore(store, pin, '135246')).status === 'ok' && (await unlockWithPinCore(store, '135246')).status === 'ok', (v) => v);
+      for (const from of [1, 2, 3] as const) {
+        const old = memoryVaultStore();
+        if (from === 1) {
+          old.vault = { version: 1, address: OWNER, mnemonic: phrase };
+          old.pinRecord = { salt: 'proof-salt', hash: legacyPinHash(pin, 'proof-salt') };
+        } else {
+          old.vault = (from === 2 ? await encryptVault(phrase, OWNER, pin) : await encryptVaultPq(phrase, OWNER, pin)).vault;
+        }
+        await time(`Migrate v${from} -> v4 on PIN unlock`, () => unlockWithPinCore(old, pin), (r) => r.status === 'ok' && r.migratedFrom === from && vaultFormat(parseAnyVault(old.vault)) === 4 && !old.pinRecord);
+        await time(`Migrated v${from} vault opens again with PIN`, () => unlockWithPinCore(old, pin), (r) => r.status === 'ok' && r.opened.mnemonic === phrase && r.migratedFrom === null);
       }
+      const tampered = { ...made.vault, address: '0x0000000000000000000000000000000000000001' };
+      await time('Tamper (address changed) detected', () => openVaultV4WithDek(tampered, made.dek), (v) => v === null);
+      const holders = [
+        { label: 'A', passphrase: generatePassphrase() },
+        { label: 'B', passphrase: generatePassphrase() },
+        { label: 'C', passphrase: generatePassphrase() },
+      ];
+      const split = await time('Split backup v2 2-of-3 (3 x scrypt + Shamir + ML-DSA-65 sign)', () => createSplitBackupV2({ mnemonic: phrase, address: OWNER }, holders, 2));
+      if (split) {
+        await time('Backup file has no PIN-wrapped key', () => JSON.stringify(split.backup), (t) => !/wrappedDek|salt|iterations/.test(t));
+        await time('Restore v2 from shares 1+3', () => restoreFromSharesV2(split.backup, [0, 2].map((i) => ({ file: split.shares[i], passphrase: holders[i].passphrase }))), (v) => v.ok && v.mnemonic === phrase);
+        await time('Backup file + 1 share cannot restore', () => restoreFromSharesV2(split.backup, [{ file: split.shares[0], passphrase: holders[0].passphrase }]), (v) => !v.ok);
+      }
+      const v3 = await encryptVaultPq(phrase, OWNER, pin);
+      const legacyHolders = holders.map((h, i) => ({ label: h.label, passphrase: `legacy-proof-${i}-passphrase` }));
+      const old = await time('Old (v1) backup still restores', async () => {
+        const b = await createSplitBackup(v3.vault, v3.dek, legacyHolders, 2);
+        return restoreAnyBackup({ version: 1, file: b.backup }, [0, 1].map((i) => ({ share: { version: 1 as const, file: b.shares[i] }, passphrase: legacyHolders[i].passphrase })));
+      }, (r) => r.ok && r.mnemonic === phrase && r.legacy === true);
+      void old;
       const seed = await mnemonicToSeed('abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about');
       const acct = btcAccount(seed);
       await time('Bitcoin BIP84 address vector (bc1qcr8te4kr…)', () => btcKeyAt(acct, 0).address, (a) => a === 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu');
@@ -108,7 +127,6 @@ export function ProofPqScreen() {
         const plan = planSend([{ txid: 'aa'.repeat(32), vout: 0, value: 100000n, confirmed: true, key: k }], to, 30000n, 2);
         return buildSignedTx(acct, plan, to, btcKeyAt(acct, 0, true));
       }, (t) => t.hex.length > 200);
-      void addPqLayer;
     } catch (e) {
       log(false, `Harness error ${e instanceof Error ? e.message : ''}`);
     }

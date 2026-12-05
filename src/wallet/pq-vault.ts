@@ -6,6 +6,10 @@ import { ml_kem768_x25519 } from '@noble/post-quantum/hybrid.js';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 
 /**
+ * LEGACY post-quantum layer ("vault v3", shipped in 1.0.11). Read-only in the app now: v3 vaults are opened and
+ * migrated to vault v4 (vault-v4.ts), where the hybrid KEM secret lives in the phone's secure storage instead of
+ * being sealed under the key it protects. The writer functions remain only so tests can build v3 fixtures.
+ *
  * Post-quantum layer for the vault ("vault v3").
  *
  * Hybrid by design: the classical layer (PIN -> PBKDF2-SHA256 -> AES-256-GCM key wrap) is untouched and still
@@ -158,43 +162,11 @@ export function openPqSecrets(vault: SignableVault, dek: Uint8Array): PqSecrets 
   }
 }
 
-/** Recover the vault key through the hybrid KEM instead of the PIN (needs the KEM secret key). */
-export function unwrapDekWithKem(vault: SignableVault, kemSecretKey: Uint8Array): Uint8Array | null {
-  try {
-    const b = vault.pq;
-    if (!isPqBlock(b)) return null;
-    const ss = ml_kem768_x25519.decapsulate(hexToBytes(b.kemCiphertext), kemSecretKey);
-    return gcm(wrapKeyFrom(ss), hexToBytes(b.pqWrapNonce)).decrypt(hexToBytes(b.pqWrappedDek));
-  } catch {
-    return null;
-  }
-}
-
-// ---- Device authorization -------------------------------------------------------------------------------------
-
-const DEVICE_AUTH_DOMAIN = 'boredefi/device-auth/v1';
-
-export type DeviceAuthorization = { publicKey: string; signature: string };
-
-export function signDeviceChallenge(challenge: Uint8Array, dsaSecretKey: Uint8Array, dsaPublicKey: string): DeviceAuthorization {
-  const msg = new Uint8Array([...utf8ToBytes(DEVICE_AUTH_DOMAIN), ...challenge]);
-  return { publicKey: dsaPublicKey, signature: bytesToHex(ml_dsa65.sign(msg, dsaSecretKey)) };
-}
-
-export function verifyDeviceChallenge(challenge: Uint8Array, auth: DeviceAuthorization): boolean {
-  try {
-    const msg = new Uint8Array([...utf8ToBytes(DEVICE_AUTH_DOMAIN), ...challenge]);
-    return ml_dsa65.verify(hexToBytes(auth.signature), msg, hexToBytes(auth.publicKey));
-  } catch {
-    return false;
-  }
-}
-
 // ---- Signed backup files --------------------------------------------------------------------------------------
 
 const BACKUP_DOMAIN = 'boredefi/backup/v1';
 
-/** Backup envelope. `payload` must already be ciphertext (e.g. from sealToRecipient); this only signs it. */
+/** Backup envelope. `payload` must already be ciphertext (legacy v1 backups); this only signs it. */
 export type SignedBackup = {
   format: 'boredefi-backup-v1';
   createdAt: number;
@@ -224,24 +196,5 @@ export function verifyBackup(file: SignedBackup, expectedSignerPublicKey?: strin
     return ml_dsa65.verify(hexToBytes(file.signature), backupMessage(file.createdAt, file.payload), hexToBytes(file.signerPublicKey));
   } catch {
     return false;
-  }
-}
-
-/** Hybrid-encrypt bytes to a recipient's ML-KEM+X25519 public key (groundwork for Phase 2 shares). Returns hex. */
-export function sealToRecipient(plaintext: Uint8Array, recipientKemPublicKey: string): string {
-  const enc = ml_kem768_x25519.encapsulate(hexToBytes(recipientKemPublicKey));
-  const nonce = randomBytes(NONCE_LEN);
-  const ct = gcm(wrapKeyFrom(enc.sharedSecret), nonce).encrypt(plaintext);
-  return bytesToHex(new Uint8Array([...enc.cipherText, ...nonce, ...ct]));
-}
-
-export function openFromRecipient(sealedHex: string, kemSecretKey: Uint8Array): Uint8Array | null {
-  try {
-    const raw = hexToBytes(sealedHex);
-    const ctLen = 1120;
-    const ss = ml_kem768_x25519.decapsulate(raw.slice(0, ctLen), kemSecretKey);
-    return gcm(wrapKeyFrom(ss), raw.slice(ctLen, ctLen + NONCE_LEN)).decrypt(raw.slice(ctLen + NONCE_LEN));
-  } catch {
-    return null;
   }
 }

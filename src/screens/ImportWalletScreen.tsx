@@ -2,7 +2,7 @@ import { usePreventScreenCapture } from 'expo-screen-capture';
 import { Fragment, useRef, useState } from 'react';
 import { Text, TextInput } from 'react-native';
 
-import { parseBackupFile, parseShareFile, restoreFromShares } from '../wallet/split-backup';
+import { parseAnyBackupFile, parseAnyShareFile, restoreAnyBackup } from '../wallet/split-backup';
 import { ShareQrScanner } from '../components/ShareQrScanner';
 import { Button } from '../components/Button';
 import { ErrorBanner } from '../components/ErrorBanner';
@@ -41,15 +41,16 @@ export function ImportWalletScreen() {
   const restoreShares = async () => {
     if (started.current) return;
     setError(null);
-    const backup = parseBackupFile(backupText.trim());
-    const files = shareText.map((t) => parseShareFile(t.trim()));
+    const backup = parseAnyBackupFile(backupText.trim());
+    const files = shareText.map((t) => parseAnyShareFile(t.trim()));
     if (!backup || files.some((f) => !f)) {
       setError('Paste the backup file and two share files.');
       return;
     }
     started.current = true;
     setImporting(true);
-    const r = await restoreFromShares(backup, files.map((file, i) => ({ file: file!, passphrase: sharePass[i] })));
+    // Old (1.0.11) and current backups both restore. Readiness then asks for a new-format backup.
+    const r = await restoreAnyBackup(backup, files.map((share, i) => ({ share: share!, passphrase: sharePass[i] })));
     if (!r.ok) {
       started.current = false;
       setImporting(false);
@@ -132,7 +133,7 @@ export function ImportWalletScreen() {
         visible={scanSlot !== null}
         onClose={() => setScanSlot(null)}
         onScan={(text) => {
-          if (scanSlot !== null && parseShareFile(text.trim())) {
+          if (scanSlot !== null && parseAnyShareFile(text.trim())) {
             setShareText(shareText.map((x, j) => (j === scanSlot ? text.trim() : x)));
             setScanSlot(null);
           }
