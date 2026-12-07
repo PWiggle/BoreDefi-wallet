@@ -26,6 +26,7 @@
       }
     },
     "onramp-preview": {
+      "environment": "preview",
       "distribution": "internal",
       "env": {
         "EXPO_PUBLIC_SOLANA": "1",
