@@ -53,8 +53,13 @@ import { phoneWidth } from './src/theme';
 import { extractWalletConnectUri } from './src/wallet/wc';
 
 
-/** Proof screens are required only when EXPO_PUBLIC_PROOF_MODE is the literal '1'. babel-plugin-proof-mode-dce strips the require()s in store builds so Metro never graphs those modules. */
-function ProofStackScreens({ Stack }: { Stack: ReturnType<typeof createNativeStackNavigator<MainStackParamList>> }) {
+/**
+ * Proof screens are required only when EXPO_PUBLIC_PROOF_MODE is the literal '1'. babel-plugin-proof-mode-dce strips
+ * the require()s in store builds so Metro never graphs those modules.
+ * This must be a plain function called inline, NOT a <Component/>: React Navigation only accepts Screen, Group or
+ * Fragment as direct children of a navigator, and anything else throws as soon as the navigator renders (right after unlock).
+ */
+function proofStackScreens(Stack: ReturnType<typeof createNativeStackNavigator<MainStackParamList>>) {
   if (process.env.EXPO_PUBLIC_PROOF_MODE !== '1') {
     return null;
   }
@@ -164,7 +169,7 @@ function RootNavigator() {
         <MainStack.Screen name="Stake" component={StakeScreen} initialParams={{}} />
         <MainStack.Screen name="Bridge" component={BridgeScreen} />
         <MainStack.Screen name="Gas" component={GasScreen} options={{ title: 'Gas' }} />
-        <ProofStackScreens Stack={MainStack} />
+        {proofStackScreens(MainStack)}
         {SOLANA_ENABLED ? (
           <MainStack.Screen name="SolanaReceive" component={SolanaReceiveScreen} options={{ title: 'Receive SOL' }} />
         ) : null}

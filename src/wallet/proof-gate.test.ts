@@ -98,3 +98,9 @@ test('babel proof-mode DCE keeps proof requires when the env is 1', () => {
   assert.match(code, /require\(['"]\.\/src\/screens\/ProofScreen['"]\)/);
   assert.doesNotMatch(code, /process\.env\.EXPO_PUBLIC_PROOF_MODE/);
 });
+
+test('regression: the proof gate is an inline function call, never a custom component inside the navigator (build 34 crashed on unlock)', () => {
+  const app = read('../../App.tsx');
+  assert.doesNotMatch(app, /<ProofStackScreens/);
+  assert.match(app, /\{proofStackScreens\(MainStack\)\}/);
+});
