@@ -90,7 +90,7 @@ export function ReadinessScreen() {
             <Button label="Set up split backup" onPress={() => nav.navigate('SplitBackup')} />
           ) : null}
           <Text style={st.honest}>{r.honesty}</Text>
-          <Text style={st.honest}>BoreDefi is one of the first quantum-ready mobile wallets. It protects your keys and backups now and is ready when chains switch.</Text>
+          <Text style={st.honest}>BoreDefi is a quantum-ready multi-chain wallet. It protects your keys and backups now and is ready when chains switch.</Text>
         </>
       ) : (
         <Text style={st.detail}>Checking…</Text>
