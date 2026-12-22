@@ -66,15 +66,20 @@ export function TxPreviewCard({ preview, loading }: { preview: TxPreview | null;
   if (!preview) {
     return null;
   }
-  const bad = preview.willFail || preview.status === 'unavailable' || preview.lines.some((line) => line.tone === 'danger');
-  const chip =
-    preview.status === 'simulated'
-      ? { label: preview.willFail ? 'WOULD FAIL' : 'SIMULATED', color: preview.willFail ? colors.danger : colors.accent }
-      : preview.status === 'signature'
-        ? { label: 'SIGNATURE', color: colors.warning }
-        : preview.status === 'estimated'
-          ? { label: 'ESTIMATED', color: colors.warning }
-          : { label: 'NOT SIMULATED', color: colors.danger };
+  const checkFailed = Boolean(preview.shield?.checkFailed);
+  const blocked = Boolean(preview.shield?.blocked);
+  const bad = preview.willFail || preview.status === 'unavailable' || checkFailed || blocked || preview.lines.some((line) => line.tone === 'danger');
+  const chip = blocked
+    ? { label: 'BLOCKED', color: colors.danger }
+    : checkFailed
+      ? { label: 'CHECK FAILED', color: colors.danger }
+      : preview.status === 'simulated'
+        ? { label: preview.willFail ? 'WOULD FAIL' : 'SIMULATED', color: preview.willFail ? colors.danger : colors.accent }
+        : preview.status === 'signature'
+          ? { label: 'SIGNATURE', color: colors.warning }
+          : preview.status === 'estimated'
+            ? { label: 'ESTIMATED', color: colors.warning }
+            : { label: 'NOT SIMULATED', color: colors.danger };
   return (
     <View style={[styles.box, bad && styles.boxDanger]}>
       <View style={styles.head}>

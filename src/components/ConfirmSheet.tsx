@@ -39,6 +39,9 @@ type Props = {
   variant?: 'default' | 'danger';
   confirmLabel?: string;
   cancelLabel?: string;
+  /** Hard-block: hide the confirm control so the request cannot be clicked through. */
+  blocked?: boolean;
+  blockReasons?: string[];
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -174,6 +177,8 @@ export function ConfirmSheet({
   variant = 'default',
   confirmLabel = 'Hold to confirm',
   cancelLabel,
+  blocked,
+  blockReasons = [],
   onConfirm,
   onCancel,
 }: Props) {
@@ -263,11 +268,13 @@ export function ConfirmSheet({
           {extra.map(renderRow)}
           {preview || previewLoading ? <TxPreviewCard preview={preview ?? null} loading={previewLoading} /> : null}
           <WarningBanner
-            danger={danger}
-            title={danger ? 'Do not approve unless you started this' : undefined}
-            lines={warnings}
+            danger={danger || Boolean(blocked)}
+            title={blocked ? 'The wallet will not sign this' : danger ? 'Do not approve unless you started this' : undefined}
+            lines={blocked ? [...blockReasons, ...warnings] : warnings}
           />
-          {danger || mode === 'hold' ? (
+          {blocked ? (
+            <Button label={rejectLabel} onPress={onCancel} />
+          ) : danger || mode === 'hold' ? (
             <>
               {danger ? <Button label={rejectLabel} onPress={onCancel} /> : null}
               <Pressable

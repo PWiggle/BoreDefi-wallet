@@ -6,7 +6,7 @@ import type { GuardRequest } from '../wallet/protected-spend';
 import { ProtectedGuardSheet } from './ProtectedGuardSheet';
 
 /**
- * In-app gate for protected Yuga Labs assets (ApeCoin). Runs the same guard as dApp requests:
+ * In-app gate for Vault Guard assets (Yuga Labs / ApeCoin and anything you added). Runs the same guard as dApp requests:
  * blocked approvals only offer Reject; everything else needs the typed name and a fresh PIN / biometric.
  * Resolves true only after that, false on reject or block. Non-protected requests resolve true immediately.
  */

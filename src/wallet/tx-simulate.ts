@@ -5,7 +5,8 @@ import { CHAINS, type ChainId } from './chains';
 import { formatNative, formatTokenAmount, shortenAddress } from './format';
 import { KNOWN_OPERATORS } from './protected-approvals';
 import type { ProtectedFinding, ProtectedVerdict } from './protected-guard';
-import { protectedAssetFor, protectedNativeFor, type ProtectedAsset } from './yuga-allowlist';
+import { protectedAssetFor, type ProtectedAsset } from './yuga-allowlist';
+import { guardedAssetFor, guardedNativeFor, type CustomGuardedAsset } from './vault-guard';
 
 /**
  * Transaction preview: every dApp / WalletConnect / Send / Swap transaction is simulated before signing with the
@@ -309,11 +310,11 @@ export function simulationEffects(simulation: Simulation | null, owner: string):
 // Protected assets (pure)
 // ---------------------------------------------------------------------------------------------
 
-export function protectedForEffect(chainId: number, effect: Effect): ProtectedAsset | null {
+export function protectedForEffect(chainId: number, effect: Effect, customAssets?: readonly CustomGuardedAsset[]): ProtectedAsset | null {
   if (effect.type !== 'approval' && effect.standard === 'native') {
-    return protectedNativeFor(chainId);
+    return guardedNativeFor(chainId, customAssets);
   }
-  return protectedAssetFor(chainId, effect.token);
+  return guardedAssetFor(chainId, effect.token, customAssets);
 }
 
 const APPROVAL_LIKE = new Set(['approval-all', 'approve', 'permit', 'permit2']);
@@ -327,7 +328,7 @@ const APPROVAL_LIKE = new Set(['approval-all', 'approve', 'permit', 'permit2']);
 export function applySimulationToVerdict(
   verdict: ProtectedVerdict,
   effects: Effect[],
-  ctx: { chainId: number; approvalsAllowed: (assetKey: string) => boolean },
+  ctx: { chainId: number; approvalsAllowed: (assetKey: string) => boolean; customAssets?: readonly CustomGuardedAsset[] },
 ): ProtectedVerdict {
   const findings: ProtectedFinding[] = [...verdict.findings];
   const blockReasons = [...verdict.blockReasons];
@@ -337,7 +338,7 @@ export function applySimulationToVerdict(
     if (effect.type === 'in' || (effect.type === 'approval' && effect.revoke)) {
       continue;
     }
-    const asset = protectedForEffect(ctx.chainId, effect);
+    const asset = protectedForEffect(ctx.chainId, effect, ctx.customAssets);
     if (!asset) {
       continue;
     }
@@ -369,7 +370,7 @@ export function applySimulationToVerdict(
     lines.push(`The transaction preview found this hidden move: ${what}. The request itself does not show it.`);
     if (!ctx.approvalsAllowed(asset.key)) {
       blockReasons.push(
-        `Hidden ${effect.type === 'approval' ? 'approval' : 'transfer'} of your ${asset.name}: ${what}. Blocked. If you started this yourself, allow approvals for ${asset.name} in Settings → Protected collections (it turns itself off after 10 minutes) and try again.`,
+        `Hidden ${effect.type === 'approval' ? 'approval' : 'transfer'} of your ${asset.name}: ${what}. Blocked. If you started this yourself, unlock ${asset.name} in Settings → Vault Guard (it turns itself off after 10 minutes) and try again.`,
       );
     }
   }

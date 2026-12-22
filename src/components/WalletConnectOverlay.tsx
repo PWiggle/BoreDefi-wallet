@@ -362,9 +362,17 @@ export function WalletConnectOverlay() {
         ...(risk?.token ? [{ label: 'Token / collection', value: risk.token }] : []),
         { label: 'dApp', value: neutralizeUrls(pendingRequest.peerName) },
       ]}
-      warnings={[...(risk?.warnings ?? []), ...verifyWarning, ...queued, ...(error ? [error] : [])]}
-      variant={risk?.danger || pendingRequest.verify === 'mismatch' ? 'danger' : 'default'}
+      warnings={[
+        ...(preview?.shield?.checkFailed ? [preview.shield.headline] : []),
+        ...(risk?.warnings ?? []),
+        ...verifyWarning,
+        ...queued,
+        ...(error ? [error] : []),
+      ]}
+      variant={risk?.danger || preview?.shield?.blocked || preview?.shield?.checkFailed || pendingRequest.verify === 'mismatch' ? 'danger' : 'default'}
       loading={busy || checking}
+      blocked={Boolean(preview?.shield?.blocked)}
+      blockReasons={preview?.shield?.blockReasons}
       confirmLabel={risk?.danger ? 'Hold to approve anyway' : 'Hold to approve'}
       cancelLabel="Reject"
       onConfirm={approve}

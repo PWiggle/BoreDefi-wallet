@@ -94,10 +94,12 @@ test('WAPE approve on ApeChain is blocked until approvals are allowed; transfer 
   assert.equal(approve.blocked, true);
   const send = analyzeProtectedRequest(guard(APECHAIN, 'eth_sendTransaction', [{ from: OWNER, to: WAPE, data: IFACE.encodeFunctionData('transfer', [FRIEND, 1n]) }]));
   assert.equal(send.protected, true);
-  assert.equal(send.blocked, false);
-  assert.equal(send.confirmPhrase, 'Wrapped ApeCoin (ApeChain)');
-  assert.throws(() => assertProtectedClearance(send, null));
-  assert.doesNotThrow(() => assertProtectedClearance(send, send.fingerprint));
+  assert.equal(send.blocked, true);
+  const unlocked = analyzeProtectedRequest({ ...guard(APECHAIN, 'eth_sendTransaction', [{ from: OWNER, to: WAPE, data: IFACE.encodeFunctionData('transfer', [FRIEND, 1n]) }]), approvalsAllowed: () => true });
+  assert.equal(unlocked.blocked, false);
+  assert.equal(unlocked.confirmPhrase, 'Wrapped ApeCoin (ApeChain)');
+  assert.throws(() => assertProtectedClearance(unlocked, null));
+  assert.doesNotThrow(() => assertProtectedClearance(unlocked, unlocked.fingerprint));
 });
 
 test('native APE on ApeChain is top-tier protected: any APE-carrying transaction needs the typed name + PIN', () => {
@@ -111,7 +113,9 @@ test('native APE on ApeChain is top-tier protected: any APE-carrying transaction
   assert.equal((sendReq.params[0] as { data: string }).data, '0x');
   const send = analyzeProtectedRequest({ ...guard(APECHAIN, sendReq.method, sendReq.params) });
   assert.equal(send.protected, true);
-  assert.equal(send.blocked, false);
+  assert.equal(send.blocked, true);
+  const sendUnlocked = analyzeProtectedRequest({ ...guard(APECHAIN, sendReq.method, sendReq.params), approvalsAllowed: () => true });
+  assert.equal(sendUnlocked.blocked, false);
   assert.equal(send.confirmPhrase, 'ApeCoin (ApeChain)');
   assert.match(send.lines.join(' '), /Sends 5 APE/);
 

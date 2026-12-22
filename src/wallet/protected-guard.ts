@@ -2,10 +2,17 @@ import { getAddress, id, Interface, isAddress, ZeroAddress } from 'ethers';
 
 import {
   PROTECTED_ADDRESSES_LOWER,
-  protectedAssetFor,
-  protectedNativeFor,
   type ProtectedAsset,
 } from './yuga-allowlist';
+import {
+  belowCustomThreshold,
+  customAssetFor,
+  guardedAddressesLower,
+  guardedAssetFor,
+  guardedNativeFor,
+  isCustomGuardKey,
+  type CustomGuardedAsset,
+} from './vault-guard';
 
 /**
  * Guard for every dApp request (WalletConnect + in-app browser) that could move, approve or list a
@@ -59,6 +66,8 @@ export type GuardInput = {
   approvalsAllowed: (assetKey: string) => boolean;
   /** Collection floor in wei (ETH), or null when unknown. */
   floorWei: (assetKey: string) => bigint | null;
+  /** User-added Vault Guard collections and tokens. */
+  customAssets?: readonly CustomGuardedAsset[];
 };
 
 export const BLIND_CONFIRM_PHRASE = 'I UNDERSTAND';
@@ -119,6 +128,14 @@ export const PERMIT2_ADDRESS = '0x000000000022D473030F116dDEE9F6B43aC78BA3';
 
 function checksum(value: unknown): string | null {
   return typeof value === 'string' && isAddress(value) ? getAddress(value) : null;
+}
+
+function lookupAsset(ctx: { chainId: number; customAssets?: readonly CustomGuardedAsset[] }, address: unknown): ProtectedAsset | null {
+  return guardedAssetFor(ctx.chainId, typeof address === 'string' ? address : null, ctx.customAssets);
+}
+
+function skipBelowThreshold(ctx: Ctx, asset: ProtectedAsset, amount: bigint | null): boolean {
+  return belowCustomThreshold(customAssetFor(ctx.customAssets, ctx.chainId, asset.address), amount);
 }
 
 function toBig(value: unknown): bigint | null {
@@ -197,6 +214,9 @@ function checkSalePrice(
   }
   let floorTotal = 0n;
   for (const entry of assets) {
+    if (isCustomGuardKey(entry.asset.key)) {
+      continue; // Custom collections have no official floor feed; zero-price is still blocked above.
+    }
     const floor = ctx.floorWei(entry.asset.key);
     if (floor === null || floor <= 0n) {
       ctx.blockReasons.push(
@@ -205,6 +225,9 @@ function checkSalePrice(
       return;
     }
     floorTotal += floor * (entry.count > 0n ? entry.count : 1n);
+  }
+  if (floorTotal === 0n) {
+    return;
   }
   if (proceedsWei * 2n < floorTotal) {
     ctx.blockReasons.push(
@@ -246,7 +269,7 @@ function decodeCall(ctx: Ctx, to: string | null, data: string, depth: number): v
     try {
       const parsed = PERMIT2_IFACE.parseTransaction({ data });
       if (parsed?.name === 'approve') {
-        const asset = protectedAssetFor(ctx.chainId, parsed.args[0] as string);
+        const asset = lookupAsset(ctx, parsed.args[0] as string);
         const amount = BigInt(parsed.args[2]);
         if (asset && amount > 0n) {
           push(ctx, {
@@ -260,7 +283,7 @@ function decodeCall(ctx: Ctx, to: string | null, data: string, depth: number): v
         return;
       }
       if (parsed?.name === 'transferFrom') {
-        const asset = protectedAssetFor(ctx.chainId, parsed.args[3] as string);
+        const asset = lookupAsset(ctx, parsed.args[3] as string);
         if (asset) {
           push(ctx, { asset, action: 'transfer', counterparty: checksum(parsed.args[1]), tokenIds: [], detail: `Permit2 moves your ${asset.name}.` });
         }
@@ -285,7 +308,7 @@ function decodeCall(ctx: Ctx, to: string | null, data: string, depth: number): v
     // Not Seaport.
   }
 
-  const asset = protectedAssetFor(ctx.chainId, to);
+  const asset = lookupAsset(ctx, to);
   if (!asset) {
     return;
   }
@@ -324,6 +347,9 @@ function decodeCall(ctx: Ctx, to: string | null, data: string, depth: number): v
         push(ctx, { asset, action: 'revoke', counterparty: spender, tokenIds: [], detail: 'Revokes an approval.' });
         return;
       }
+      if (asset.standard === 'ERC-20' && skipBelowThreshold(ctx, asset, value)) {
+        return;
+      }
       push(ctx, {
         asset,
         action: 'approve',
@@ -345,6 +371,10 @@ function decodeCall(ctx: Ctx, to: string | null, data: string, depth: number): v
     case 'transfer':
     case 'transferPunk': {
       const recipient = checksum(args[0]);
+      const amount = parsed.name === 'transfer' ? BigInt(args[1]) : 1n;
+      if (asset.standard === 'ERC-20' && skipBelowThreshold(ctx, asset, amount)) {
+        return;
+      }
       push(ctx, { asset, action: 'transfer', counterparty: recipient, tokenIds: parsed.name === 'transferPunk' ? [args[1].toString()] : [], detail: `Sends your ${asset.name} to ${recipient ?? 'an unknown address'}.` });
       return;
     }
@@ -399,7 +429,7 @@ function analyzeSeaportOrder(ctx: Ctx, raw: unknown, venue: string): void {
   const ids: string[] = [];
   for (const itemRaw of asArray(order.offer)) {
     const item = asRec(itemRaw);
-    const asset = protectedAssetFor(ctx.chainId, item.token as string);
+    const asset = lookupAsset(ctx, item.token as string);
     if (!asset) {
       continue;
     }
@@ -475,7 +505,7 @@ function analyzeTypedData(ctx: Ctx, payload: unknown, rawText: string): boolean 
   }
 
   if (domainName.includes('blur')) {
-    const collection = protectedAssetFor(ctx.chainId, message.collection as string);
+    const collection = lookupAsset(ctx, message.collection as string);
     const trader = checksum(message.trader);
     const isOwnOrder = !trader || !ctx.ownerChecksum || trader === ctx.ownerChecksum;
     if (primary === 'Root') {
@@ -503,7 +533,7 @@ function analyzeTypedData(ctx: Ctx, payload: unknown, rawText: string): boolean 
   }
 
   if (domainName.includes('looksrare') && primary === 'Maker') {
-    const collection = protectedAssetFor(ctx.chainId, message.collection as string);
+    const collection = lookupAsset(ctx, message.collection as string);
     if (collection && collection.standard !== 'ERC-20' && Number(message.quoteType) === 1) {
       const ids = asArray(message.itemIds).map(String);
       const count = asArray(message.amounts).reduce<bigint>((sum, item) => sum + (toBig(item) ?? 1n), 0n) || 1n;
@@ -530,7 +560,7 @@ function analyzeTypedData(ctx: Ctx, payload: unknown, rawText: string): boolean 
     }
     const spender = checksum(message.spender);
     for (const entry of tokens) {
-      const asset = protectedAssetFor(ctx.chainId, entry.token as string);
+      const asset = lookupAsset(ctx, entry.token as string);
       if (asset) {
         push(ctx, { asset, action: 'permit2', counterparty: spender, tokenIds: [], detail: `Permit2 signature lets ${spender ?? 'a spender'} take your ${asset.name}.` });
       }
@@ -539,7 +569,7 @@ function analyzeTypedData(ctx: Ctx, payload: unknown, rawText: string): boolean 
   }
 
   // ERC-2612 / ERC-4494 permit: the token is the verifying contract.
-  const asset = protectedAssetFor(ctx.chainId, verifying);
+  const asset = lookupAsset(ctx, verifying);
   if (asset && (primary.toLowerCase().includes('permit') || 'spender' in message || 'operator' in message)) {
     const spender = checksum(message.spender ?? message.operator);
     const value = toBig(message.value ?? message.amount);
@@ -553,9 +583,14 @@ function analyzeTypedData(ctx: Ctx, payload: unknown, rawText: string): boolean 
 
   // Anything else that names a protected contract is treated as an unreadable signature over it.
   const lower = rawText.toLowerCase();
-  for (const address of PROTECTED_ADDRESSES_LOWER) {
+  const watched = new Set([...PROTECTED_ADDRESSES_LOWER, ...guardedAddressesLower(ctx.customAssets)]);
+  for (const address of watched) {
     if (lower.includes(address)) {
-      const hit = protectedAssetFor(ctx.chainId, address) ?? protectedAssetFor(1, address) ?? protectedAssetFor(42161, address) ?? protectedAssetFor(56, address);
+      const hit =
+        lookupAsset(ctx, address) ??
+        guardedAssetFor(1, address, ctx.customAssets) ??
+        guardedAssetFor(42161, address, ctx.customAssets) ??
+        guardedAssetFor(56, address, ctx.customAssets);
       if (hit) {
         push(ctx, { asset: hit, action: 'unknown-signature', counterparty: verifying, tokenIds: [], detail: `Unreadable signature that mentions ${hit.name}.` });
         return true;
@@ -604,7 +639,7 @@ export function analyzeProtectedRequest(input: GuardInput): ProtectedVerdict {
     const tx = asRec(params[0]);
     decodeCall(ctx, checksum(tx.to), typeof tx.data === 'string' ? tx.data : typeof tx.input === 'string' ? tx.input : '', 0);
     // Native APE on ApeChain: any transaction that carries APE value is a protected move (send, swap, bridge, dApp).
-    const nativeAsset = protectedNativeFor(input.chainId);
+    const nativeAsset = guardedNativeFor(input.chainId, input.customAssets);
     const value = toBig(tx.value);
     if (nativeAsset && value !== null && value > 0n) {
       const recipient = checksum(tx.to);
@@ -641,11 +676,19 @@ export function analyzeProtectedRequest(input: GuardInput): ProtectedVerdict {
     blind = true;
   }
 
-  // Approvals are blocked by default. The user must open Protected collections and allow them for 10 minutes.
+  // Guarded assets stay locked. The user must open Vault Guard and unlock them for 10 minutes.
   for (const finding of active) {
-    if (APPROVAL_ACTIONS.has(finding.action) && !input.approvalsAllowed(finding.asset.key)) {
+    if (finding.action === 'unknown-call' || finding.action === 'unknown-signature') {
+      continue;
+    }
+    if (!input.approvalsAllowed(finding.asset.key)) {
+      const verb = APPROVAL_ACTIONS.has(finding.action)
+        ? `approve ${finding.counterparty ?? 'this spender'}`
+        : finding.action === 'listing'
+          ? 'list or sell it'
+          : 'move it';
       ctx.blockReasons.push(
-        `Approvals for ${finding.asset.name} are turned off. To approve ${finding.counterparty ?? 'this spender'}, go to Settings → Protected collections and allow approvals for ${finding.asset.name} (it turns itself off after 10 minutes). Only do this if you started this action yourself.`,
+        `${finding.asset.name} is locked by Vault Guard. To ${verb}, go to Settings → Vault Guard and unlock ${finding.asset.name} (it turns itself off after 10 minutes). Only do this if you started this action yourself.`,
       );
     }
   }
@@ -662,7 +705,7 @@ export function analyzeProtectedRequest(input: GuardInput): ProtectedVerdict {
       : first?.action === 'listing'
         ? `${first.asset.name}: this lists your NFT for sale`
         : first && APPROVAL_ACTIONS.has(first.action)
-          ? `${first.asset.name}: this lets ${spender ?? 'them'} take your ${first.asset.standard === 'ERC-20' ? 'ApeCoin' : 'apes'}`
+          ? `${first.asset.name}: this lets ${spender ?? 'them'} take your ${first.asset.standard === 'ERC-20' ? first.asset.short : 'NFTs'}`
           : first?.action === 'transfer'
             ? `${first.asset.name}: this moves your asset out of the wallet`
             : 'Blind signature: the wallet cannot read what you are signing';
@@ -705,9 +748,9 @@ export function confirmPhraseMatches(typed: string, phrase: string): boolean {
 /** Final gate used right before signing. Throws when the request must not be signed. */
 export function assertProtectedClearance(verdict: ProtectedVerdict, clearance: string | null | undefined): void {
   if (verdict.blocked) {
-    throw new Error(verdict.blockReasons[0] ?? 'Blocked to protect your Yuga Labs assets.');
+    throw new Error(verdict.blockReasons[0] ?? 'Blocked to protect your Vault Guard assets.');
   }
   if (verdict.protected && clearance !== verdict.fingerprint) {
-    throw new Error('This touches a protected asset (Yuga Labs / BAYC / ApeCoin / Yaper). Confirm it in the red warning and re-enter your PIN or biometrics first.');
+    throw new Error('This touches a Vault Guard asset. Confirm it in the red warning and re-enter your PIN or biometrics first.');
   }
 }

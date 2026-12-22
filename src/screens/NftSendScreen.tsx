@@ -23,10 +23,11 @@ import type { MainStackParamList } from '../navigation';
 import { addressWarnings, checksumAddress } from '../wallet/address-safety';
 import { type NftItem, type NftStandard, sendNft, verifyNftOwnership } from '../wallet/nfts';
 import { friendlyTxError } from '../wallet/tx-errors';
-import { checkProtectedRecipient, recipientTailMatches, rememberRecipient } from '../wallet/protected-policy';
+import { approvalsAllowed, checkProtectedRecipient, recipientTailMatches, rememberRecipient } from '../wallet/protected-policy';
 import { getProvider } from '../wallet/rpc';
 import { loadProtectedPolicy, saveProtectedPolicy } from '../wallet/storage';
-import { protectedAssetFor, protectedBadgeLabel } from '../wallet/yuga-allowlist';
+import { protectedBadgeLabel } from '../wallet/yuga-allowlist';
+import { guardedAssetFor, type CustomGuardedAsset } from '../wallet/vault-guard';
 import { addressPoisoningCheck } from '../wallet/security/address-poisoning';
 import { loadKnownAddresses, rememberKnownAddresses } from '../wallet/storage';
 
@@ -77,7 +78,23 @@ export function NftSendScreen() {
   const [nftPreview, setNftPreview] = useState<TxPreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const chainForAsset = preset?.chainId ?? selectedChain.id;
-  const protectedAsset = isAddress(contract) ? protectedAssetFor(chainForAsset, contract) : null;
+  const [customAssets, setCustomAssets] = useState<CustomGuardedAsset[]>([]);
+  const [vaultLocked, setVaultLocked] = useState(false);
+  const protectedAsset = isAddress(contract) ? guardedAssetFor(chainForAsset, contract, customAssets) : null;
+
+  useEffect(() => {
+    void loadProtectedPolicy().then((policy) => {
+      setCustomAssets(policy.customAssets);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!protectedAsset) {
+      setVaultLocked(false);
+      return;
+    }
+    void loadProtectedPolicy().then((policy) => setVaultLocked(!approvalsAllowed(policy, protectedAsset.key)));
+  }, [protectedAsset?.key]);
 
   useEffect(() => {
     if (preset) {
@@ -134,6 +151,10 @@ export function NftSendScreen() {
     const protectedLines: string[] = [];
     if (protectedAsset) {
       const policy = await loadProtectedPolicy();
+      if (!approvalsAllowed(policy, protectedAsset.key)) {
+        setError(`${protectedAsset.name} is locked by Vault Guard. Unlock it in Settings → Vault Guard (10 minutes) before sending.`);
+        return;
+      }
       const recipient = checkProtectedRecipient(policy, to);
       if (!recipient.allowed) {
         setError(recipient.reason ?? 'Recipient not allowed.');
@@ -302,7 +323,9 @@ export function NftSendScreen() {
         </>
       ) : null}
       {protectedAsset ? (
-        <Text style={styles.verified}>{`${protectedBadgeLabel(protectedAsset)} · ${protectedAsset.name} (protected collection)`}</Text>
+        <Text style={styles.verified}>
+          {`${protectedAsset.key.startsWith('custom:') ? 'Vault Guard' : protectedBadgeLabel(protectedAsset)} · ${protectedAsset.name} (${vaultLocked ? 'locked' : 'unlocked'})`}
+        </Text>
       ) : null}
       <Modal
         visible={review && Boolean(protectedAsset)}

@@ -17,7 +17,7 @@ export type ProtectedAsset = {
   key: string;
   name: string;
   short: string;
-  chainId: 1 | 42161 | 56 | 33139;
+  chainId: number;
   address: string;
   standard: ProtectedStandard;
   onchainName: string;

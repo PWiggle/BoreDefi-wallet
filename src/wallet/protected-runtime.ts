@@ -55,6 +55,7 @@ export async function evaluateProtectedRequest(input: {
   return applySimulationToVerdict(verdict, simulationEffects(simulation, input.owner), {
     chainId: input.chainId,
     approvalsAllowed: (key) => approvalsAllowed(policy, key, now),
+    customAssets: policy.customAssets,
   });
 }
 
@@ -76,6 +77,7 @@ async function evaluateStatic(input: {
     chainId: input.chainId,
     owner: input.owner,
     approvalsAllowed: (key: string) => approvalsAllowed(policy, key, now),
+    customAssets: policy.customAssets,
   };
   // First pass with cached floors only; fetch floors for any listing it found, then re-run.
   const first = analyzeProtectedRequest({ ...base, floorWei: (key) => cachedFloorWei(key) });

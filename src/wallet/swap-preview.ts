@@ -6,6 +6,7 @@ import { readWithFallback } from './rpc';
 import { approvalAmounts, type SwapQuote } from './swap';
 import { isNativeTokenAddress, type TokenConfig } from './tokens';
 import { protectedForEffect, simulationEffects, type SimCall, type Simulation } from './tx-simulate';
+import type { CustomGuardedAsset } from './vault-guard';
 import { previewInAppCalls } from './tx-preview-runtime';
 import type { TxPreview } from './tx-simulate';
 import { protectedTokenAsset } from './protected-spend';
@@ -76,13 +77,19 @@ export async function readAllowance(chainId: ChainId, token: string, owner: stri
  * Protected assets (Yuga / Yaper / ApeCoin) the simulation says would leave the wallet or be approved, other than
  * the ones the user chose to spend. Any hit blocks the in-app action.
  */
-export function unexpectedProtectedMoves(chainId: number, simulation: Simulation | null, owner: string, expectedKeys: ReadonlySet<string>): ProtectedAsset[] {
+export function unexpectedProtectedMoves(
+  chainId: number,
+  simulation: Simulation | null,
+  owner: string,
+  expectedKeys: ReadonlySet<string>,
+  customAssets?: readonly CustomGuardedAsset[],
+): ProtectedAsset[] {
   const hits = new Map<string, ProtectedAsset>();
   for (const effect of simulationEffects(simulation, owner)) {
     if (effect.type === 'in' || (effect.type === 'approval' && effect.revoke)) {
       continue;
     }
-    const asset = protectedForEffect(chainId, effect);
+    const asset = protectedForEffect(chainId, effect, customAssets);
     if (asset && !expectedKeys.has(asset.key)) {
       hits.set(asset.key, asset);
     }

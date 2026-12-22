@@ -94,7 +94,7 @@ test('in-app Swap/Bridge approve of APE goes through the Yuga guard: blocked by 
     const blocked = verdict(protectedApproveRequest(ape, OWNER, ROUTER, parseEther('10')));
     assert.equal(blocked.protected, true, `chain ${chainId}`);
     assert.equal(blocked.blocked, true);
-    assert.match(blocked.blockReasons.join(' '), /Protected collections/);
+    assert.match(blocked.blockReasons.join(' '), /Vault Guard/);
     const allowed = verdict(protectedApproveRequest(ape, OWNER, ROUTER, parseEther('10')), true);
     assert.equal(allowed.blocked, false);
     assert.equal(allowed.protected, true);
@@ -106,10 +106,12 @@ test('in-app Swap/Bridge approve of APE goes through the Yuga guard: blocked by 
   assert.equal(verdict(protectedApproveRequest(find(1, 'WETH'), OWNER, ROUTER, 1n)).protected, false);
 });
 
-test('Send APE is protected (red warning + typed name + PIN) but not blocked', () => {
+test('Send APE is protected (red warning + typed name + PIN) and blocked until Vault Guard unlock', () => {
   const v = verdict(protectedTransferRequest(find(1, 'APE'), OWNER, '0x2222222222222222222222222222222222222222', parseEther('5')));
   assert.equal(v.protected, true);
-  assert.equal(v.blocked, false);
+  assert.equal(v.blocked, true);
+  const unlocked = verdict(protectedTransferRequest(find(1, 'APE'), OWNER, '0x2222222222222222222222222222222222222222', parseEther('5')), true);
+  assert.equal(unlocked.blocked, false);
   assert.equal(v.findings[0]?.action, 'transfer');
   assert.equal(v.findings[0]?.counterparty, '0x2222222222222222222222222222222222222222');
   assert.equal(v.confirmPhrase, 'ApeCoin');
