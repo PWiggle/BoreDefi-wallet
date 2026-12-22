@@ -64,7 +64,7 @@ test('setApprovalForAll(true) on BAYC: decoded, red warning names collection + s
   assert.match(verdict.headline, /take ALL your apes/);
   assert.match(verdict.headline, new RegExp(SCAMMER));
   assert.equal(verdict.blocked, true);
-  assert.match(verdict.blockReasons[0] ?? '', /Protected collections/);
+  assert.match(verdict.blockReasons[0] ?? '', /Vault Guard/);
   assert.equal(verdict.confirmPhrase, 'Bored Ape Yacht Club');
 });
 
@@ -73,8 +73,8 @@ test('approval allowed in Settings window: not blocked, still needs typed confir
   const verdict = analyzeProtectedRequest({ ...tx(BAYC, data), approvalsAllowed: (key) => key === 'bayc' });
   assert.equal(verdict.blocked, false);
   assert.equal(verdict.protected, true);
-  assert.throws(() => assertProtectedClearance(verdict, null), /protected/);
-  assert.throws(() => assertProtectedClearance(verdict, '0xdead'), /protected/);
+  assert.throws(() => assertProtectedClearance(verdict, null), /Vault Guard/);
+  assert.throws(() => assertProtectedClearance(verdict, '0xdead'), /Vault Guard/);
   assert.doesNotThrow(() => assertProtectedClearance(verdict, verdict.fingerprint));
 });
 
@@ -99,17 +99,20 @@ test('ApeCoin unlimited approve is blocked; approve(0) is a revoke and passes', 
   assert.equal(revokeAll.protected, false);
 });
 
-test('transferFrom / 1155 safeTransferFrom / safeBatchTransferFrom need the warning but are not hard-blocked', () => {
+test('transferFrom / 1155 safeTransferFrom / safeBatchTransferFrom are hard-blocked until Vault Guard unlock', () => {
   const t721 = analyzeProtectedRequest(tx(BAYC, IFACE.encodeFunctionData('transferFrom', [OWNER, SCAMMER, 7n])));
   assert.equal(t721.protected, true);
-  assert.equal(t721.blocked, false);
+  assert.equal(t721.blocked, true);
   assert.equal(t721.findings[0]?.action, 'transfer');
+  const unlocked = analyzeProtectedRequest({ ...tx(BAYC, IFACE.encodeFunctionData('transferFrom', [OWNER, SCAMMER, 7n])), approvalsAllowed: () => true });
+  assert.equal(unlocked.blocked, false);
   const t1155 = analyzeProtectedRequest(tx(BACC, IFACE.encodeFunctionData('safeTransferFrom(address,address,uint256,uint256,bytes)', [OWNER, SCAMMER, 1n, 1n, '0x'])));
   assert.equal(t1155.findings[0]?.action, 'transfer');
   const batch = analyzeProtectedRequest(tx(BACC, IFACE.encodeFunctionData('safeBatchTransferFrom', [OWNER, SCAMMER, [0n, 1n], [1n, 1n], '0x'])));
   assert.deepEqual(batch.findings[0]?.tokenIds, ['0', '1']);
   const ape = analyzeProtectedRequest(tx(APE, IFACE.encodeFunctionData('transfer', [SCAMMER, parseEther('5')])));
   assert.equal(ape.protected, true);
+  assert.equal(ape.blocked, true);
 });
 
 test('unrelated contracts are untouched; unknown calls into protected contracts are flagged', () => {
@@ -145,8 +148,10 @@ test('CryptoPunks offerPunkForSale for 0 or under half floor is hard-blocked', (
   const cheap = analyzeProtectedRequest(tx(PUNKS, IFACE.encodeFunctionData('offerPunkForSale', [1n, parseEther('4')])));
   assert.equal(cheap.blocked, true);
   const fair = analyzeProtectedRequest(tx(PUNKS, IFACE.encodeFunctionData('offerPunkForSale', [1n, parseEther('9')])));
-  assert.equal(fair.blocked, false);
+  assert.equal(fair.blocked, true);
   assert.equal(fair.protected, true);
+  const fairUnlocked = analyzeProtectedRequest({ ...tx(PUNKS, IFACE.encodeFunctionData('offerPunkForSale', [1n, parseEther('9')])), approvalsAllowed: () => true });
+  assert.equal(fairUnlocked.blocked, false);
 });
 
 function seaportOrder(considerationToOwner: string, token = ZeroAddress, offerToken = BAYC, itemType = 2) {
@@ -172,9 +177,11 @@ test('Seaport listing of a BAYC for 0 / below half floor is hard-blocked; fair p
   assert.equal(cheap.blocked, true);
   assert.match(cheap.blockReasons[0] ?? '', /under half of the floor/);
   const fair = analyzeProtectedRequest(input('eth_signTypedData_v4', [OWNER, seaportOrder(parseEther('9.5').toString(), WETH)]));
-  assert.equal(fair.blocked, false);
+  assert.equal(fair.blocked, true);
   assert.equal(fair.protected, true);
   assert.equal(fair.findings[0]?.action, 'listing');
+  const fairUnlocked = analyzeProtectedRequest({ ...input('eth_signTypedData_v4', [OWNER, seaportOrder(parseEther('9.5').toString(), WETH)]), approvalsAllowed: () => true });
+  assert.equal(fairUnlocked.blocked, false);
   const unknownFloor = analyzeProtectedRequest({ ...input('eth_signTypedData_v4', [OWNER, seaportOrder(parseEther('9.5').toString())]), floorWei: () => null });
   assert.equal(unknownFloor.blocked, true);
   const oddCurrency = analyzeProtectedRequest(input('eth_signTypedData_v4', [OWNER, seaportOrder(parseEther('9999').toString(), RANDOM_NFT)]));

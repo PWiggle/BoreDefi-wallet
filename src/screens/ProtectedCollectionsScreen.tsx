@@ -11,7 +11,7 @@ import { Screen } from '../components/Screen';
 import { WarningBanner } from '../components/WarningBanner';
 import { useTheme, useThemedStyles, type Theme } from '../context/ThemeContext';
 import { useWallet } from '../context/WalletContext';
-import { CHAINS, type ChainId } from '../wallet/chains';
+import { CHAINS, CHAIN_LIST, type ChainId } from '../wallet/chains';
 import {
   addAddressBookEntry,
   approvalWindowRemainingMs,
@@ -21,6 +21,9 @@ import {
   removeAddressBookEntry,
   type ProtectedPolicy,
 } from '../wallet/protected-policy';
+import { addCustomAsset, removeCustomAsset, type CustomGuardStandard } from '../wallet/vault-guard';
+import { fetchNfts, type NftItem } from '../wallet/nfts';
+import { tokensForChain } from '../wallet/tokens';
 import { revokeCalldata, scanProtectedApprovals, type LiveApproval } from '../wallet/protected-approvals';
 import { sendWithBufferedGas } from '../wallet/gas-limit';
 import { GAS_UNITS } from '../wallet/preflight';
@@ -65,11 +68,23 @@ export function ProtectedCollectionsScreen() {
   const [revoking, setRevoking] = useState<LiveApproval | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [customAddress, setCustomAddress] = useState('');
+  const [customName, setCustomName] = useState('');
+  const [customStandard, setCustomStandard] = useState<CustomGuardStandard>('ERC-721');
+  const [customThreshold, setCustomThreshold] = useState('');
+  const [customChain, setCustomChain] = useState<ChainId>(1);
+  const [detected, setDetected] = useState<NftItem[]>([]);
+  const [pendingCustomUnlock, setPendingCustomUnlock] = useState<string | null>(null);
 
   useFocusEffect(
     useCallback(() => {
       void loadProtectedPolicy().then(setPolicy);
-    }, []),
+      if (session) {
+        void fetchNfts(session.address, customChain)
+          .then((result) => setDetected(result.items ?? []))
+          .catch(() => setDetected([]));
+      }
+    }, [session, customChain]),
   );
 
   useEffect(() => {
@@ -144,13 +159,13 @@ export function ProtectedCollectionsScreen() {
   const nftAssets = PROTECTED_ASSETS;
 
   return (
-    <Screen title="Protected collections" subtitle="Yuga Labs · BAYC · ApeCoin · Yaper" refreshing={scanning} onRefresh={() => void scan()}>
+    <Screen title="Vault Guard" subtitle="Yuga Labs · custom collections · high-value tokens" refreshing={scanning} onRefresh={() => void scan()}>
       <WarningBanner
-        title="Your apes are locked down"
+        title="Guarded assets stay locked"
         lines={[
-          'Approvals for these collections are blocked for every site and spender.',
-          'Allowing one turns itself off after 10 minutes.',
-          'Every send, approval, listing or permit needs your PIN or biometrics again, even when the wallet is unlocked.',
+          'Approvals, transfers, WalletConnect requests and marketplace listings for guarded assets are blocked.',
+          'Unlocking one turns itself off after 10 minutes and needs your PIN or biometrics.',
+          'Built-in Yuga Labs / BAYC / ApeCoin / Yaper protection stays on.',
         ]}
       />
       {error ? <ErrorBanner message={error} /> : null}
@@ -183,7 +198,7 @@ export function ProtectedCollectionsScreen() {
         </Text>
       </View>
 
-      <Text style={styles.section}>Allow approvals (10 minutes)</Text>
+      <Text style={styles.section}>Unlock built-in collections (10 minutes)</Text>
       <View style={styles.card}>
         {nftAssets.map((asset) => {
           const left = approvalWindowRemainingMs(policy, asset.key, now);
@@ -192,17 +207,172 @@ export function ProtectedCollectionsScreen() {
               <View style={styles.copy}>
                 <Text style={styles.label}>{`${asset.name}${asset.chainId !== 1 ? ` · ${CHAINS[asset.chainId as ChainId].name}` : ''}`}</Text>
                 <Text style={left > 0 ? styles.on : styles.help}>
-                  {left > 0 ? `Approvals allowed · turns off in ${minutesLeft(left)}` : 'Approvals blocked'}
+                  {left > 0 ? `Unlocked · turns off in ${minutesLeft(left)}` : 'Locked'}
                 </Text>
               </View>
               {left > 0 ? (
-                <Button label="Turn off" variant="secondary" onPress={() => void save(closeApprovalWindow(policy, asset.key))} />
+                <Button label="Lock" variant="secondary" onPress={() => void save(closeApprovalWindow(policy, asset.key))} />
               ) : (
-                <Button label="Allow" variant="ghost" onPress={() => setPendingAllow(asset)} />
+                <Button label="Unlock" variant="ghost" onPress={() => setPendingAllow(asset)} />
               )}
             </View>
           );
         })}
+      </View>
+
+      <Text style={styles.section}>Your guarded collections and tokens</Text>
+      <View style={styles.card}>
+        {policy.customAssets.length === 0 ? (
+          <Text style={styles.help}>No custom assets yet. Add any NFT collection or high-value token below.</Text>
+        ) : null}
+        {policy.customAssets.map((asset) => {
+          const left = approvalWindowRemainingMs(policy, asset.key, now);
+          return (
+            <View key={asset.key} style={styles.row}>
+              <View style={styles.copy}>
+                <Text style={styles.label}>{`${asset.name} · ${asset.standard} · ${CHAINS[asset.chainId as ChainId]?.name ?? asset.chainId}`}</Text>
+                <Text selectable style={styles.mono}>{asset.address}</Text>
+                <Text style={left > 0 ? styles.on : styles.help}>
+                  {left > 0 ? `Unlocked · turns off in ${minutesLeft(left)}` : 'Locked'}
+                  {asset.threshold ? ` · threshold ${asset.threshold}` : ''}
+                </Text>
+              </View>
+              {left > 0 ? (
+                <Button label="Lock" variant="secondary" onPress={() => void save(closeApprovalWindow(policy, asset.key))} />
+              ) : (
+                <Button label="Unlock" variant="ghost" onPress={() => setPendingCustomUnlock(asset.key)} />
+              )}
+              <Button label="Remove" variant="ghost" onPress={() => void save({ ...policy, customAssets: removeCustomAsset(policy.customAssets, asset.key) })} />
+            </View>
+          );
+        })}
+      </View>
+
+      <Text style={styles.section}>Add a collection or token</Text>
+      <View style={styles.card}>
+        <Text style={styles.help}>Network</Text>
+        <View style={styles.row}>
+          {CHAIN_LIST.map((chain) => (
+            <Button
+              key={chain.id}
+              label={chain.name}
+              variant={customChain === chain.id ? 'primary' : 'ghost'}
+              onPress={() => setCustomChain(chain.id)}
+            />
+          ))}
+        </View>
+        <TextInput
+          value={customAddress}
+          onChangeText={setCustomAddress}
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="0x… contract address"
+          placeholderTextColor={colors.muted}
+          style={styles.input}
+        />
+        <TextInput
+          value={customName}
+          onChangeText={setCustomName}
+          placeholder="Name (e.g. Azuki or USDC)"
+          placeholderTextColor={colors.muted}
+          style={styles.input}
+        />
+        <View style={styles.row}>
+          {(['ERC-721', 'ERC-1155', 'ERC-20'] as const).map((standard) => (
+            <Button
+              key={standard}
+              label={standard}
+              variant={customStandard === standard ? 'primary' : 'ghost'}
+              onPress={() => setCustomStandard(standard)}
+            />
+          ))}
+        </View>
+        {customStandard === 'ERC-20' ? (
+          <TextInput
+            value={customThreshold}
+            onChangeText={setCustomThreshold}
+            keyboardType="decimal-pad"
+            placeholder="Optional threshold in base units"
+            placeholderTextColor={colors.muted}
+            style={styles.input}
+          />
+        ) : null}
+        <Button
+          label="Guard this asset"
+          variant="secondary"
+          disabled={!isAddress(customAddress.trim())}
+          onPress={() => {
+            try {
+              const next = addCustomAsset(policy.customAssets, {
+                chainId: customChain,
+                address: customAddress.trim(),
+                standard: customStandard,
+                name: customName.trim() || customAddress.trim(),
+                threshold: customStandard === 'ERC-20' ? customThreshold.trim() || null : null,
+              });
+              void save({ ...policy, customAssets: next });
+              setCustomAddress('');
+              setCustomName('');
+              setCustomThreshold('');
+              setError(null);
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'Could not add that asset.');
+            }
+          }}
+        />
+        <Text style={styles.help}>Detected NFTs in this wallet</Text>
+        {[...new Map(detected.map((item) => [item.contract.toLowerCase(), item])).values()].slice(0, 12).map((item) => (
+          <View key={`${item.chainId}:${item.contract}`} style={styles.row}>
+            <View style={styles.copy}>
+              <Text style={styles.label}>{item.collection || item.name}</Text>
+              <Text selectable style={styles.mono}>{item.contract}</Text>
+            </View>
+            <Button
+              label="Guard"
+              variant="ghost"
+              onPress={() => {
+                try {
+                  const next = addCustomAsset(policy.customAssets, {
+                    chainId: item.chainId,
+                    address: item.contract,
+                    standard: item.standard,
+                    name: item.collection || item.name,
+                  });
+                  void save({ ...policy, customAssets: next });
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Could not guard that collection.');
+                }
+              }}
+            />
+          </View>
+        ))}
+        <Text style={styles.help}>Wallet tokens on this network</Text>
+        {tokensForChain(customChain).filter((token) => !token.native).map((token) => (
+          <View key={token.address} style={styles.row}>
+            <View style={styles.copy}>
+              <Text style={styles.label}>{`${token.name} (${token.symbol})`}</Text>
+              <Text selectable style={styles.mono}>{token.address}</Text>
+            </View>
+            <Button
+              label="Guard"
+              variant="ghost"
+              onPress={() => {
+                try {
+                  const next = addCustomAsset(policy.customAssets, {
+                    chainId: token.chainId,
+                    address: token.address,
+                    standard: 'ERC-20',
+                    name: token.name,
+                    short: token.symbol,
+                  });
+                  void save({ ...policy, customAssets: next });
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Could not guard that token.');
+                }
+              }}
+            />
+          </View>
+        ))}
       </View>
 
       <Text style={styles.section}>Sending protected NFTs</Text>
@@ -261,18 +431,18 @@ export function ProtectedCollectionsScreen() {
       <Modal transparent animationType="fade" visible={Boolean(pendingAllow)} onRequestClose={() => setPendingAllow(null)}>
         <View style={styles.backdrop}>
           <View style={styles.sheet}>
-            <Text style={styles.label}>{`Allow approvals for ${pendingAllow?.name ?? ''}?`}</Text>
+            <Text style={styles.label}>{`Unlock ${pendingAllow?.name ?? ''}?`}</Text>
             <WarningBanner
               danger
               lines={[
-                'Only do this if you are about to list or stake on a site you trust and you started it yourself.',
-                'Each approval still shows the red warning and needs your PIN.',
+                'Only do this if you are about to send, list or approve on a site you trust and you started it yourself.',
+                'Each action still shows the red warning and needs your PIN.',
                 'This turns itself off after 10 minutes.',
               ]}
             />
             <ProtectedReauth
-              reason="Allow approvals"
-              confirmLabel="Allow"
+              reason="Unlock Vault Guard"
+              confirmLabel="Unlock"
               onVerified={() => {
                 if (pendingAllow) {
                   void save(openApprovalWindow(policy, pendingAllow.key));
@@ -281,6 +451,32 @@ export function ProtectedCollectionsScreen() {
               }}
             />
             <Button label="Cancel" variant="secondary" onPress={() => setPendingAllow(null)} />
+          </View>
+        </View>
+      </Modal>
+
+      <Modal transparent animationType="fade" visible={Boolean(pendingCustomUnlock)} onRequestClose={() => setPendingCustomUnlock(null)}>
+        <View style={styles.backdrop}>
+          <View style={styles.sheet}>
+            <Text style={styles.label}>Unlock this guarded asset?</Text>
+            <WarningBanner
+              danger
+              lines={[
+                'Approvals, transfers and listings stay blocked until you unlock.',
+                'This turns itself off after 10 minutes.',
+              ]}
+            />
+            <ProtectedReauth
+              reason="Unlock Vault Guard"
+              confirmLabel="Unlock"
+              onVerified={() => {
+                if (pendingCustomUnlock) {
+                  void save(openApprovalWindow(policy, pendingCustomUnlock));
+                }
+                setPendingCustomUnlock(null);
+              }}
+            />
+            <Button label="Cancel" variant="secondary" onPress={() => setPendingCustomUnlock(null)} />
           </View>
         </View>
       </Modal>

@@ -1,19 +1,23 @@
 import { getAddress, isAddress } from 'ethers';
 
-/** User settings for protected (Yuga Labs / BAYC) collections. Pure helpers; storage lives in storage.ts. */
+import { normalizeCustomAssets, type CustomGuardedAsset } from './vault-guard';
+
+/** User settings for Vault Guard (built-in Yuga Labs / BAYC plus custom collections and tokens). Pure helpers; storage lives in storage.ts. */
 
 export const APPROVAL_WINDOW_MS = 10 * 60 * 1000;
 
 export type AddressBookEntry = { address: string; label: string };
 
 export type ProtectedPolicy = {
-  /** assetKey → epoch ms when "allow approvals" turns itself off again. */
+  /** assetKey → epoch ms when the timed unlock turns itself off again. */
   approvalWindows: Record<string, number>;
   addressBook: AddressBookEntry[];
   /** When on, protected NFTs can only be sent to address-book entries. */
   addressBookOnly: boolean;
   /** Checksummed addresses this wallet already sent a protected NFT to. */
   usedRecipients: string[];
+  /** User-added NFT collections and high-value tokens. */
+  customAssets: CustomGuardedAsset[];
 };
 
 export const DEFAULT_PROTECTED_POLICY: ProtectedPolicy = {
@@ -21,6 +25,7 @@ export const DEFAULT_PROTECTED_POLICY: ProtectedPolicy = {
   addressBook: [],
   addressBookOnly: false,
   usedRecipients: [],
+  customAssets: [],
 };
 
 export function normalizePolicy(raw: unknown): ProtectedPolicy {
@@ -39,7 +44,13 @@ export function normalizePolicy(raw: unknown): ProtectedPolicy {
   const usedRecipients = Array.isArray(value.usedRecipients)
     ? value.usedRecipients.filter((item) => typeof item === 'string' && isAddress(item)).map((item) => getAddress(item))
     : [];
-  return { approvalWindows: windows, addressBook, addressBookOnly: Boolean(value.addressBookOnly), usedRecipients };
+  return {
+    approvalWindows: windows,
+    addressBook,
+    addressBookOnly: Boolean(value.addressBookOnly),
+    usedRecipients,
+    customAssets: normalizeCustomAssets(value.customAssets),
+  };
 }
 
 export function approvalsAllowed(policy: ProtectedPolicy, assetKey: string, now = Date.now()): boolean {
@@ -94,7 +105,7 @@ export function checkProtectedRecipient(policy: ProtectedPolicy, to: string): Re
       isNew: !used,
       inAddressBook: false,
       label: null,
-      reason: 'Address-book-only lock is on. Add this address in Settings → Protected collections first.',
+      reason: 'Address-book-only lock is on. Add this address in Settings → Vault Guard first.',
     };
   }
   return { allowed: true, isNew: !entry && !used, inAddressBook: Boolean(entry), label: entry?.label ?? null, reason: null };

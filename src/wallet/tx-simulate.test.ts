@@ -317,8 +317,8 @@ test('hidden protected move with the 10-minute approvals window open: red confir
 test('BLOCK: a protected NFT going somewhere other than the address the request names', () => {
   const params = [{ from: OWNER, to: BAYC, data: IFACE.encodeFunctionData('transferFrom', [OWNER, FRIEND, 1n]) }];
   const before = guard('eth_sendTransaction', params);
-  assert.equal(before.blocked, false);
-  const after = applySimulationToVerdict(before, simulationEffects(simulated([nftTransfer(BAYC, OWNER, SCAMMER, 1n)]), OWNER), ctx(true));
+  assert.equal(before.blocked, true);
+  const after = applySimulationToVerdict({ ...before, blocked: false, blockReasons: [] }, simulationEffects(simulated([nftTransfer(BAYC, OWNER, SCAMMER, 1n)]), OWNER), ctx(true));
   assert.equal(after.blocked, true);
   assert.match(after.blockReasons.join(' '), /not the address this request names/);
 });

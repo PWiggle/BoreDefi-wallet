@@ -35,8 +35,8 @@ function guardStyles({ colors, field, radius, spacing, type }: Theme) {
 }
 
 /**
- * Full-screen red warning for any request that touches a protected Yuga Labs / BAYC asset or ApeCoin,
- * or a blind signature. Blocked requests only offer Reject. Others need the collection name typed
+ * Full-screen red warning for any request that touches a Vault Guard asset (built-in Yuga Labs / BAYC
+ * or a collection / token you added) or a blind signature. Blocked requests only offer Reject. Others need the collection name typed
  * exactly, then a fresh PIN / biometric check; only then is the request's fingerprint released.
  */
 export function ProtectedGuardSheet({

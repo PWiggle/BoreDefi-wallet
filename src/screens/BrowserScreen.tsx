@@ -97,6 +97,8 @@ type BrowserConfirm = {
   cancelLabel?: string;
   warnings?: string[];
   danger?: boolean;
+  blocked?: boolean;
+  blockReasons?: string[];
   preview?: TxPreview | null;
   resolve: (ok: boolean) => void;
 };
@@ -450,8 +452,10 @@ export function BrowserScreen() {
             ...(risk?.operator ? [{ label: 'Operator', value: risk.operator }] : []),
             ...(risk?.token ? [{ label: 'Token / collection', value: risk.token }] : []),
           ],
-          warnings: risk?.warnings,
-          danger: Boolean(risk?.danger),
+          warnings: [...(preview.shield?.checkFailed ? [preview.shield.headline] : []), ...(risk?.warnings ?? [])],
+          danger: Boolean(risk?.danger || preview.shield?.blocked || preview.shield?.checkFailed),
+          blocked: Boolean(preview.shield?.blocked),
+          blockReasons: preview.shield?.blockReasons,
           mode: 'hold',
           confirmLabel: risk?.danger ? 'Hold to approve anyway' : 'Hold to sign',
           cancelLabel: 'Reject',
@@ -787,10 +791,12 @@ export function BrowserScreen() {
         preview={pendingConfirm?.preview}
         extra={pendingConfirm?.extra}
         warnings={pendingConfirm?.warnings}
-        variant={pendingConfirm?.danger ? 'danger' : 'default'}
+        variant={pendingConfirm?.danger || pendingConfirm?.blocked ? 'danger' : 'default'}
         mode={pendingConfirm?.mode ?? 'hold'}
         confirmLabel={pendingConfirm?.confirmLabel}
         cancelLabel={pendingConfirm?.cancelLabel}
+        blocked={pendingConfirm?.blocked}
+        blockReasons={pendingConfirm?.blockReasons}
         onConfirm={() => {
           pendingConfirm?.resolve(true);
           setPendingConfirm(null);

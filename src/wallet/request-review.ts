@@ -32,7 +32,7 @@ async function withShield(
 ): Promise<TxPreview> {
   try {
     const effects = simulationEffects(simulation, input.owner);
-    const targets = addressesToCheck({ method: input.method, params: input.params, effects });
+    const targets = addressesToCheck({ method: input.method, params: input.params, effects, owner: input.owner });
     const [reps, site] = await Promise.all([
       Promise.all(targets.map(async (a) => [a, await checkAddress(input.chainId, a)] as const)),
       input.origin ? checkSite(input.origin) : Promise.resolve(null),
@@ -46,13 +46,27 @@ async function withShield(
       effects,
       simulated: simulation?.kind === 'simulated',
       simulationFailed: preview.willFail,
+      checkFailed: preview.status === 'unavailable' || simulation?.kind === 'unavailable',
       reputation,
       siteReputation: site,
     });
-    if (shield.level === 'clear') return { ...preview, shield };
     const lines = shield.findings.map((f) => ({ tone: 'danger' as const, text: f.text }));
+    if (shield.level === 'clear' && !shield.checkFailed) return { ...preview, shield };
     return { ...preview, shield, lines: [{ tone: 'danger' as const, text: shield.headline }, ...lines, ...preview.lines] };
   } catch {
-    return preview;
+    const shield = assessShield({
+      method: input.method,
+      params: input.params,
+      owner: input.owner,
+      origin: input.origin,
+      effects: [],
+      simulated: false,
+      checkFailed: true,
+    });
+    return {
+      ...preview,
+      shield,
+      lines: [{ tone: 'danger' as const, text: shield.headline }, ...preview.lines],
+    };
   }
 }

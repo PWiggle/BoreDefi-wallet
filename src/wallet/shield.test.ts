@@ -53,9 +53,11 @@ test('known-bad address from reputation is danger; unchecked is reported, not hi
   assert.equal(bad.level, 'danger');
   assert.match(bad.findings[0].text, /stealing attacks/);
   const unk = assessShield({ ...base, method: 'eth_sendTransaction', params: [tx('0x')], reputation: { [SPENDER]: parseAddressSecurity(null) } });
-  assert.equal(unk.level, 'clear');
+  assert.equal(unk.checkFailed, true);
+  assert.notEqual(unk.level, 'clear');
   assert.ok(unk.unchecked.length > 0);
-  assert.match(unk.headline, /not a guarantee/);
+  assert.match(unk.headline, /Security check failed to run/);
+  assert.equal(unk.blocked, false);
 });
 
 test('phishing site from the bundled list is danger', () => {

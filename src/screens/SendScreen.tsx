@@ -35,7 +35,8 @@ import { previewInAppCalls } from '../wallet/tx-preview-runtime';
 import type { TxPreview } from '../wallet/tx-simulate';
 import { networkFeeLabel, useNetworkFee } from '../components/useNetworkFee';
 import { addressPoisoningCheck } from '../wallet/security/address-poisoning';
-import { loadKnownAddresses, rememberKnownAddresses } from '../wallet/storage';
+import { loadKnownAddresses, loadProtectedPolicy, rememberKnownAddresses } from '../wallet/storage';
+import { approvalsAllowed, type ProtectedPolicy } from '../wallet/protected-policy';
 
 function sendStyles({ colors, field, radius, spacing, type }: Theme) {
   return {
@@ -86,6 +87,7 @@ export function SendScreen() {
   const { gate: protectedGate, sheet: protectedSheet } = useProtectedGate(selectedChain.name);
   // Exact (token, to, amount) that passed the ApeCoin guard; confirm refuses anything else.
   const [clearedSend, setClearedSend] = useState<string | null>(null);
+  const [policy, setPolicy] = useState<ProtectedPolicy | null>(null);
   // Transaction preview of the exact send, plus the expected fee in native + $.
   const [sendPreview, setSendPreview] = useState<TxPreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -107,6 +109,10 @@ export function SendScreen() {
       : undefined;
     setToken(hinted ?? tokens[0]!);
   }, [route.params?.tokenSymbol, tokens]);
+
+  useEffect(() => {
+    void loadProtectedPolicy().then(setPolicy);
+  }, []);
 
   useEffect(() => {
     if (!session) {
@@ -139,7 +145,8 @@ export function SendScreen() {
   }
 
   const symbol = token.native ? selectedChain.symbol : token.symbol;
-  const protectedAsset = protectedTokenAsset(token);
+  const protectedAsset = protectedTokenAsset(token, policy?.customAssets);
+  const vaultLocked = Boolean(protectedAsset && policy && !approvalsAllowed(policy, protectedAsset.key));
   let typedUnits = 0n;
   try {
     typedUnits = amount.trim() ? parseTokenAmount(amount, token.decimals) : 0n;
@@ -201,6 +208,10 @@ export function SendScreen() {
         return;
       }
       if (protectedAsset) {
+        if (vaultLocked) {
+          setError(`${protectedAsset.name} is locked by Vault Guard. Unlock it in Settings → Vault Guard (10 minutes) before sending.`);
+          return;
+        }
         const ok = await protectedGate(protectedTransferRequest(token, fromAddress, recipient, units));
         if (!ok) {
           setClearedSend(null);
@@ -333,7 +344,11 @@ export function SendScreen() {
         Balance: {token.native ? formatNative(tokenBalance) : formatTokenAmount(tokenBalance, token.decimals)} {symbol}
       </Text>
       {protectedAsset ? (
-        <Text style={styles.hint}>{protectedAsset.name} is Yuga-protected: sending needs the typed name and your PIN.</Text>
+        <Text style={styles.hint}>
+          {vaultLocked
+            ? `${protectedAsset.name} is locked by Vault Guard. Unlock it in Settings for 10 minutes before sending.`
+            : `${protectedAsset.name} is unlocked: sending still needs the typed name and your PIN.`}
+        </Text>
       ) : null}
       {hint ? <Text style={styles.hint}>{hint}</Text> : null}
       <Button label="Review" onPress={prepare} disabled={!sendCheck.ok} />

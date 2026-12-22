@@ -4,6 +4,8 @@ import { logger } from '../logger';
 import { type ChainId } from './chains';
 import { assertProtectedClearance } from './protected-guard';
 import { evaluateProtectedRequest } from './protected-runtime';
+import { reviewDappRequest } from './request-review';
+import { assertShieldClearance } from './shield';
 import { resolveGasLimit, sendWithBufferedGas } from './gas-limit';
 import { connectedWallet } from './rpc';
 import { solanaKeypairFromMnemonic, signSolanaMessage } from './solana/derive';
@@ -66,6 +68,12 @@ export async function handleWalletConnectRequest(input: {
   const verdict = await evaluateProtectedRequest({ method, params, chainId, owner: address, simulation: 'auto' });
   if (verdict) {
     assertProtectedClearance(verdict, input.clearance);
+  }
+  if (method !== 'eth_accounts' && method !== 'eth_requestAccounts') {
+    const reviewed = await reviewDappRequest({ method, params, chainId, owner: address });
+    if (reviewed.preview.shield) {
+      assertShieldClearance(reviewed.preview.shield);
+    }
   }
   const wallet = await connectedWallet(mnemonic, chainId);
 

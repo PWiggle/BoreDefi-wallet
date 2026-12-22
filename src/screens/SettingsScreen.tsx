@@ -155,8 +155,8 @@ export function SettingsScreen() {
         />
       </View>
       <SettingsRow
-        label="Protected collections"
-        detail="Yuga Labs / BAYC / ApeCoin / Yaper · approvals, revoke, address book"
+        label="Vault Guard"
+        detail="Yuga Labs / BAYC plus any collection or high-value token · lock, unlock, revoke"
         onPress={() => navigation.navigate('ProtectedCollections')}
       />
       <SettingsRow

@@ -1,7 +1,8 @@
 import { Interface } from 'ethers';
 
 import { isNativeTokenAddress, type TokenConfig } from './tokens';
-import { protectedAssetFor, protectedNativeFor, type ProtectedAsset } from './yuga-allowlist';
+import { type ProtectedAsset } from './yuga-allowlist';
+import { guardedAssetFor, guardedNativeFor, type CustomGuardedAsset } from './vault-guard';
 
 const ERC20 = new Interface([
   'function approve(address spender, uint256 amount)',
@@ -12,11 +13,14 @@ const ERC20 = new Interface([
  * The Yuga-protected asset behind a wallet token, if any: ApeCoin on Ethereum / Arbitrum / BNB Chain, WAPE on
  * ApeChain, and native APE (the ApeChain gas token).
  */
-export function protectedTokenAsset(token: Pick<TokenConfig, 'chainId' | 'address' | 'native'>): ProtectedAsset | null {
+export function protectedTokenAsset(
+  token: Pick<TokenConfig, 'chainId' | 'address' | 'native'>,
+  customAssets?: readonly CustomGuardedAsset[],
+): ProtectedAsset | null {
   if (token.native || isNativeTokenAddress(token.address)) {
-    return protectedNativeFor(token.chainId);
+    return guardedNativeFor(token.chainId, customAssets);
   }
-  return protectedAssetFor(token.chainId, token.address);
+  return guardedAssetFor(token.chainId, token.address, customAssets);
 }
 
 export type GuardRequest = { method: 'eth_sendTransaction'; params: unknown[]; chainId: number; owner: string };

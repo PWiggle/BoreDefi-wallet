@@ -59,9 +59,11 @@ test('setApprovalForAll on Lil Apes / Lil Mutants is hard-blocked like Yuga; tra
     assert.equal(approve.findings[0]?.asset.key, key);
     const send = analyzeProtectedRequest(guard('eth_sendTransaction', [{ from: OWNER, to, data: IFACE.encodeFunctionData('transferFrom', [OWNER, FRIEND, 5n]) }]));
     assert.equal(send.protected, true, key);
-    assert.equal(send.blocked, false, key);
-    assert.throws(() => assertProtectedClearance(send, null));
-    assert.doesNotThrow(() => assertProtectedClearance(send, send.fingerprint));
+    assert.equal(send.blocked, true, key);
+    const unlocked = analyzeProtectedRequest({ ...guard('eth_sendTransaction', [{ from: OWNER, to, data: IFACE.encodeFunctionData('transferFrom', [OWNER, FRIEND, 5n]) }]), approvalsAllowed: () => true });
+    assert.equal(unlocked.blocked, false, key);
+    assert.throws(() => assertProtectedClearance(unlocked, null));
+    assert.doesNotThrow(() => assertProtectedClearance(unlocked, unlocked.fingerprint));
   }
 });
 

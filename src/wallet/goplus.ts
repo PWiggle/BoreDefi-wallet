@@ -1,7 +1,7 @@
 /**
  * GoPlus reputation lookups. Free: the public endpoints answer without a key (checked 2026-12-02). An optional key
  * (EXPO_PUBLIC_GOPLUS_API_KEY, sent as a Bearer token; header format UNVERIFIED because no account exists yet) only
- * raises rate limits. Everything fails open: if GoPlus is slow or down the shield says "not checked", it never blocks.
+ * raises rate limits. If GoPlus is slow or down the shield reports that the security check failed to run. It never shows a safe badge.
  * Privacy: the address or site host being checked is sent to GoPlus.
  */
 export const GOPLUS_BASE = 'https://api.gopluslabs.io/api/v1';
