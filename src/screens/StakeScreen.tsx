@@ -203,6 +203,9 @@ export function StakeScreen() {
     setBusy(true);
     setError(null);
     try {
+      if (!session.mnemonic) {
+        throw new Error('Stake currently signs with a classic self-custody key. Use Send for Passkey Smart Wallet transfers.');
+      }
       const result =
         action === 'claim'
           ? await claimLidoRequests(session.mnemonic, session.address)

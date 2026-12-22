@@ -62,6 +62,11 @@ export function BitcoinScreen() {
     setBusy(true);
     setError(null);
     try {
+      if (!session.mnemonic) {
+        setError('Bitcoin needs a classic self-custody wallet with a recovery phrase.');
+        setBusy(false);
+        return;
+      }
       if (!accountRef.current) accountRef.current = btcAccount(await mnemonicToSeed(session.mnemonic));
       const acct = accountRef.current;
       const s = await scanAccount(acct, api);

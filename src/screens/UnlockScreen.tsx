@@ -30,7 +30,7 @@ function unlockStyles({ type }: Theme) {
 
 export function UnlockScreen() {
   const styles = useThemedStyles(unlockStyles);
-  const { unlockWithPin, unlockWithBiometrics, settings, pinBackoffMs } = useWallet();
+  const { unlockWithPin, unlockWithBiometrics, unlockWithPasskey, settings, pinBackoffMs, walletKind } = useWallet();
   const [stage, setStage] = useState<'cover' | 'pin'>('cover');
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +39,13 @@ export function UnlockScreen() {
 
   const tryBiometrics = async () => {
     setError(null);
+    if (walletKind === 'passkey') {
+      const ok = await unlockWithPasskey();
+      if (!ok) {
+        setError('Passkey unlock was cancelled or failed. Try Face ID / fingerprint again.');
+      }
+      return;
+    }
     let result: Awaited<ReturnType<typeof unlockWithBiometrics>> = 'cancelled';
     try {
       result = await unlockWithBiometrics();
@@ -55,7 +62,10 @@ export function UnlockScreen() {
   };
 
   useEffect(() => {
-    if (stage !== 'pin' || !settings.biometricsEnabled || AppState.currentState !== 'active') {
+    if (stage !== 'pin' || AppState.currentState !== 'active') {
+      return;
+    }
+    if (walletKind !== 'passkey' && !settings.biometricsEnabled) {
       return;
     }
     if (!autoBiometricPrompt.take()) {
@@ -107,16 +117,26 @@ export function UnlockScreen() {
       scroll={false}
       footer={<Button label="Back" variant="ghost" onPress={() => setStage('cover')} />}
     >
-      <Text style={styles.hint}>Enter your PIN to decrypt keys into memory on this device.</Text>
+      <Text style={styles.hint}>
+        {walletKind === 'passkey'
+          ? 'Unlock this Passkey Smart Wallet with Face ID, fingerprint, or your passkey.'
+          : 'Enter your PIN to decrypt keys into memory on this device.'}
+      </Text>
       {pinBackoffMs > 0 ? (
         <Text style={styles.wait}>Too many attempts. Wait {Math.ceil(pinBackoffMs / 1000)}s.</Text>
       ) : null}
       <ErrorBanner message={error} />
       {busy ? <SecuringWallet /> : null}
-      <PinPad value={pin} onChange={setPin} disabled={busy || pinBackoffMs > 0} />
-      {settings.biometricsEnabled ? (
-        <Button label="Use biometrics" variant="secondary" onPress={tryBiometrics} />
-      ) : null}
+      {walletKind === 'passkey' ? (
+        <Button label="Unlock with passkey" onPress={tryBiometrics} />
+      ) : (
+        <>
+          <PinPad value={pin} onChange={setPin} disabled={busy || pinBackoffMs > 0} />
+          {settings.biometricsEnabled ? (
+            <Button label="Use biometrics" variant="secondary" onPress={tryBiometrics} />
+          ) : null}
+        </>
+      )}
     </Screen>
   );
 }

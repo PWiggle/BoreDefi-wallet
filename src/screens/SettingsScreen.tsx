@@ -85,6 +85,7 @@ export function SettingsScreen() {
     setAutoLock,
     setHideBalances,
   } = useWallet();
+  const classic = session?.kind !== 'passkey';
   const { sessions: wcSessions } = useWalletConnect();
 
   return (
@@ -155,20 +156,29 @@ export function SettingsScreen() {
         />
       </View>
       <SettingsRow
+        label="Passkey & Smart Wallet"
+        detail="Credential, backup signer, counterfactual vs deployed"
+        onPress={() => navigation.navigate('PasskeySmartWallet')}
+      />
+      <SettingsRow
         label="Vault Guard"
         detail="Yuga Labs / BAYC plus any collection or high-value token · lock, unlock, revoke"
         onPress={() => navigation.navigate('ProtectedCollections')}
       />
-      <SettingsRow
-        label="Change PIN"
-        detail="Old PIN required · re-wraps the vault"
-        onPress={() => navigation.navigate('ChangePin')}
-      />
-      <SettingsRow
-        label="Recovery phrase"
-        detail="PIN or biometrics · screenshots blocked"
-        onPress={() => navigation.navigate('RevealSeed')}
-      />
+      {classic ? (
+        <SettingsRow
+          label="Change PIN"
+          detail="Old PIN required · re-wraps the vault"
+          onPress={() => navigation.navigate('ChangePin')}
+        />
+      ) : null}
+      {classic ? (
+        <SettingsRow
+          label="Recovery phrase"
+          detail="PIN or biometrics · screenshots blocked"
+          onPress={() => navigation.navigate('RevealSeed')}
+        />
+      ) : null}
       {BITCOIN_ENABLED ? (
         <SettingsRow label="Bitcoin" detail="Native SegWit · fresh address each receive" onPress={() => navigation.navigate('Bitcoin')} />
       ) : null}
@@ -177,11 +187,13 @@ export function SettingsScreen() {
         detail="Score · what is protected now · next steps"
         onPress={() => navigation.navigate('Readiness')}
       />
-      <SettingsRow
-        label="Split backup (2 of 3)"
-        detail="Encrypted shares for people you trust · no recovery words shown"
-        onPress={() => navigation.navigate('SplitBackup')}
-      />
+      {classic ? (
+        <SettingsRow
+          label="Split backup (2 of 3)"
+          detail="Encrypted shares for people you trust · no recovery words shown"
+          onPress={() => navigation.navigate('SplitBackup')}
+        />
+      ) : null}
       <SettingsRow
         label="Delete wallet from device"
         danger

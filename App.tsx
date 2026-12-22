@@ -49,6 +49,7 @@ import { UnlockScreen } from './src/screens/UnlockScreen';
 import { VerifySeedScreen } from './src/screens/VerifySeedScreen';
 import { WalletConnectScreen } from './src/screens/WalletConnectScreen';
 import { WelcomeScreen } from './src/screens/WelcomeScreen';
+import { PasskeySmartWalletScreen } from './src/screens/PasskeySmartWalletScreen';
 import { phoneWidth } from './src/theme';
 import { extractWalletConnectUri } from './src/wallet/wc';
 
@@ -186,6 +187,11 @@ function RootNavigator() {
           name="ProtectedCollections"
           component={ProtectedCollectionsScreen}
           options={{ title: 'Protected collections' }}
+        />
+        <MainStack.Screen
+          name="PasskeySmartWallet"
+          component={PasskeySmartWalletScreen}
+          options={{ title: 'Passkey & Smart Wallet' }}
         />
         <MainStack.Screen name="Activity" component={ActivityScreen} />
         <MainStack.Screen

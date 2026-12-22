@@ -36,6 +36,7 @@ import { fetchTokenBalance } from '../wallet/swap';
 import { type TokenConfig } from '../wallet/tokens';
 import { useGas } from '../components/useGas';
 import { GasSummary } from './GasScreen';
+import { SmartWalletBadge } from '../components/SmartWalletBadge';
 
 type TokenRow = {
   token: TokenConfig;
@@ -118,7 +119,7 @@ function homeStyles({ colors, type, card, radius, spacing }: Theme) {
 export function HomeScreen() {
   const styles = useThemedStyles(homeStyles);
   const navigation = useNavigation<MainNavigation>();
-  const { session, selectedChain, setSelectedChain, settings, setHideBalances } = useWallet();
+  const { session, selectedChain, setSelectedChain, settings, setHideBalances, passkeyAccount } = useWallet();
   const [balance, setBalance] = useState<bigint | null>(null);
   const [activity, setActivity] = useState<ActivityItem[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -217,6 +218,7 @@ export function HomeScreen() {
       }}
     >
       <ChainPicker selected={selectedChain.id} onSelect={setSelectedChain} />
+      {session.kind === 'passkey' ? <SmartWalletBadge deployed={passkeyAccount?.deployed ?? null} /> : null}
       <View style={styles.hero}>
         <View style={styles.heroTop}>
           <Text style={styles.heroLabel}>Available</Text>

@@ -33,16 +33,23 @@ function welcomeStyles({ spacing, type }: Theme) {
       color: COVER_FOOTER_TEXT,
       fontWeight: '700' as const,
     },
+    error: {
+      ...type.subtitle,
+      color: '#FFB4B4',
+      textAlign: 'center' as const,
+    },
   };
 }
 
 export function WelcomeScreen() {
   const styles = useThemedStyles(welcomeStyles);
-  const { startCreate, startImport } = useWallet();
+  const { startCreate, startImport, startPasskeyCreate } = useWallet();
   const [creating, setCreating] = useState(false);
+  const [path, setPath] = useState<'choose' | 'classic'>('choose');
+  const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
 
-  const create = () => {
+  const createClassic = () => {
     if (started.current) {
       return;
     }
@@ -56,25 +63,65 @@ export function WelcomeScreen() {
     }, 50);
   };
 
+  const createPasskey = () => {
+    if (started.current) {
+      return;
+    }
+    started.current = true;
+    setCreating(true);
+    setError(null);
+    setTimeout(() => {
+      startPasskeyCreate()
+        .catch((err: unknown) => {
+          started.current = false;
+          setCreating(false);
+          setError(err instanceof Error ? err.message : 'Could not create a passkey wallet.');
+        });
+    }, 50);
+  };
+
   return (
     <CoverScreen
       statusBarHidden
       footer={
         <>
-          {/* The progress row replaces the hint in place, so the footer never grows into the logo. */}
           <View>
             <Text style={[styles.hint, creating ? styles.hintHidden : null]}>
-              Non-custodial wallet. Your recovery phrase stays on this device.
+              {path === 'choose'
+                ? 'Quantum-ready multi-chain wallet. Passkey Smart Wallet keeps no seed phrase on this screen. Classic self-custody keeps the 12-word vault.'
+                : 'Non-custodial wallet. Your recovery phrase stays on this device.'}
             </Text>
             {creating ? (
               <View style={styles.creating} accessibilityLiveRegion="polite">
                 <ActivityIndicator color={COVER_FOOTER_TEXT} />
-                <Text style={styles.creatingLabel}>Creating wallet…</Text>
+                <Text style={styles.creatingLabel}>
+                  {path === 'choose' ? 'Creating passkey wallet…' : 'Creating wallet…'}
+                </Text>
               </View>
             ) : null}
           </View>
-          <Button label="Create new wallet" onPress={create} loading={creating} />
-          <Button label="Import recovery phrase" variant="secondary" onPress={startImport} disabled={creating} />
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {path === 'choose' ? (
+            <>
+              <Button
+                label="Quick Start with Passkey (No Seed Phrase)"
+                onPress={createPasskey}
+                loading={creating}
+              />
+              <Button
+                label="Classic Self-Custody / Import Wallet"
+                variant="secondary"
+                onPress={() => setPath('classic')}
+                disabled={creating}
+              />
+            </>
+          ) : (
+            <>
+              <Button label="Create new wallet" onPress={createClassic} loading={creating} />
+              <Button label="Import recovery phrase" variant="secondary" onPress={startImport} disabled={creating} />
+              <Button label="Back" variant="ghost" onPress={() => setPath('choose')} disabled={creating} />
+            </>
+          )}
         </>
       }
     />

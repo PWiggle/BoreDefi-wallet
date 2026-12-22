@@ -140,14 +140,27 @@ export function ProtectedCollectionsScreen() {
     setBusy(true);
     setError(null);
     try {
-      const wallet = await connectedWallet(session.mnemonic, revoking.asset.chainId as ChainId);
-      const tx = await sendWithBufferedGas(
-        wallet,
-        { to: revoking.asset.address, data: revokeCalldata(revoking) },
-        GAS_UNITS.erc20Approve,
-      );
+      let hash: string;
+      if (session.kind === 'passkey' || !session.mnemonic) {
+        const { sendFromSession } = await import('../wallet/smart-account/session-send');
+        hash = await sendFromSession({
+          session,
+          to: revoking.asset.address,
+          value: 0n,
+          data: revokeCalldata(revoking),
+          chainId: revoking.asset.chainId as ChainId,
+        });
+      } else {
+        const wallet = await connectedWallet(session.mnemonic, revoking.asset.chainId as ChainId);
+        const tx = await sendWithBufferedGas(
+          wallet,
+          { to: revoking.asset.address, data: revokeCalldata(revoking) },
+          GAS_UNITS.erc20Approve,
+        );
+        hash = tx.hash;
+      }
       setRevoking(null);
-      setScanNote(`Revoke sent: ${tx.hash}. Pull to refresh after it confirms.`);
+      setScanNote(`Revoke sent: ${hash}. Pull to refresh after it confirms.`);
     } catch (err) {
       setError(friendlyTxError(err, { fallback: 'Revoke failed.' }));
       setRevoking(null);

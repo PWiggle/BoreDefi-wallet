@@ -112,6 +112,8 @@ export type SettingsRecord = {
   hideBalances: boolean;
   pinFailCount: number;
   pinLockUntil: number;
+  /** Active account on this device. Classic vaults stay v4; passkey wallets have no recovery phrase. */
+  walletKind: 'classic' | 'passkey';
 };
 
 export const defaultSettings: SettingsRecord = {
@@ -124,6 +126,7 @@ export const defaultSettings: SettingsRecord = {
   hideBalances: false,
   pinFailCount: 0,
   pinLockUntil: 0,
+  walletKind: 'classic',
 };
 
 function parseJson<T>(raw: string | null): T | null {
@@ -219,6 +222,7 @@ export async function loadSettings(): Promise<SettingsRecord> {
     hideBalances: Boolean(stored.hideBalances),
     pinFailCount: Number.isFinite(stored.pinFailCount) ? Number(stored.pinFailCount) : 0,
     pinLockUntil: Number.isFinite(stored.pinLockUntil) ? Number(stored.pinLockUntil) : 0,
+    walletKind: stored.walletKind === 'passkey' ? 'passkey' : 'classic',
   };
 }
 
@@ -331,11 +335,12 @@ export const secureVaultStore: VaultStore = {
 
 export async function hasPersistedWallet(): Promise<boolean> {
   const vault = await loadStoredVault();
-  if (!vault) {
-    return false;
+  if (vault) {
+    // A v1 plaintext vault can only be unlocked with its old PIN record; v2+ prove the PIN by decrypting.
+    return vault.version === 1 ? Boolean(await loadPinRecord()) : true;
   }
-  // A v1 plaintext vault can only be unlocked with its old PIN record; v2+ prove the PIN by decrypting.
-  return vault.version === 1 ? Boolean(await loadPinRecord()) : true;
+  const { hasPasskeyAccount } = await import('./passkey/native-store');
+  return hasPasskeyAccount();
 }
 
 export async function loadRevealedNfts(): Promise<string[]> {
@@ -388,6 +393,8 @@ export async function clearAllWalletData(): Promise<void> {
     removeItem(NFT_IMPORT_KEY),
     removeItem(PROTECTED_POLICY_KEY),
   ]);
+  const { nativePasskeyStore } = await import('./passkey/native-store');
+  await nativePasskeyStore.clear();
   logger.info('Local wallet data cleared');
 }
 

@@ -39,6 +39,7 @@ export type MainStackParamList = {
   NftImport: undefined;
   WalletConnect: { uri?: string };
   ProtectedCollections: undefined;
+  PasskeySmartWallet: undefined;
   /** Solana (EXPO_PUBLIC_SOLANA builds only). */
   SolanaReceive: undefined;
   SolanaSend: { to?: string; amount?: string; mint?: string };

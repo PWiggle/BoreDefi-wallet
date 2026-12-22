@@ -162,6 +162,9 @@ export function SolanaSwapScreen() {
     setBusy(true);
     setError(null);
     try {
+      if (!session.mnemonic) {
+        throw new Error('Solana needs a classic self-custody wallet with a recovery phrase.');
+      }
       const keypair = await solanaKeypairFromMnemonic(session.mnemonic);
       if (keypair.address !== solanaAddress) {
         throw new Error('Wallet key mismatch. Nothing was signed.');

@@ -49,7 +49,7 @@ export function ReadinessScreen() {
       SOLANA_ENABLED && solanaAddress ? fetchSolanaUsed(solanaAddress) : Promise.resolve(undefined),
     ]);
     let btc: Awaited<ReturnType<typeof summarizeBtc>> | null | undefined;
-    if (BITCOIN_ENABLED && session) {
+    if (BITCOIN_ENABLED && session?.mnemonic) {
       try {
         btc = summarizeBtc(await scanAccount(btcAccount(await mnemonicToSeed(session.mnemonic)), createEsplora()));
       } catch {

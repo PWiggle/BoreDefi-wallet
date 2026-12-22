@@ -38,6 +38,7 @@ import type { TxPreview } from '../wallet/tx-simulate';
 import { networkFeeLabel, useNetworkFee } from '../components/useNetworkFee';
 import { canReviewSwap, checkSwapPrice, swapBalanceGate, swapQuoteKey, type PriceCheck } from '../wallet/swap-guard';
 import { fetchZeroExQuote } from '../wallet/zerox';
+import { sendFromSession } from '../wallet/smart-account/session-send';
 import { BOREDEFI_SWAP_FEE_BPS, bpsLabel, zeroExSupported } from '../wallet/swap-config';
 import { checkPriceImpact, requoteStillFair, swapSummaryRows } from '../wallet/swap-summary';
 import { holdingsFirst } from '../wallet/swap-holdings';
@@ -378,11 +379,20 @@ export function SwapScreen() {
               gasLimit: tx.gasLimit,
               chainId: selectedChain.id,
             })
-        : undefined;
+        : session.kind === 'passkey' || !session.mnemonic
+          ? (tx: { to?: string; data?: string; value?: bigint; gasLimit?: bigint; chainId: number }) =>
+              sendFromSession({
+                session,
+                to: tx.to ?? '',
+                value: tx.value ?? 0n,
+                data: tx.data,
+                chainId: selectedChain.id,
+              })
+          : undefined;
       let toSend = quote;
       if (quote.approvalAddress) {
         const approval = await ensureSpendAllowance({
-          mnemonic: session.mnemonic,
+          mnemonic: session.mnemonic ?? '',
           token: fromToken,
           owner: fromAddress,
           spender: quote.approvalAddress,
@@ -403,7 +413,7 @@ export function SwapScreen() {
           toSend = fresh;
         }
       }
-      const tx = await sendSwapTransaction(session.mnemonic, toSend, selectedChain.id, sendTx);
+      const tx = await sendSwapTransaction(session.mnemonic ?? '', toSend, selectedChain.id, sendTx);
       setReview(false);
       setTxHash(tx.hash);
     } catch (err) {
