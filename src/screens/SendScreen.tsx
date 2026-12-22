@@ -23,8 +23,6 @@ import {
   estimateNativeTransfer,
   fetchBalance,
   fetchMaxFeePerGas,
-  sendContractCall,
-  sendNativeTransfer,
 } from '../wallet/rpc';
 import { fetchTokenBalance } from '../wallet/swap';
 import { tokensForChain, type TokenConfig } from '../wallet/tokens';
@@ -36,6 +34,7 @@ import type { TxPreview } from '../wallet/tx-simulate';
 import { networkFeeLabel, useNetworkFee } from '../components/useNetworkFee';
 import { addressPoisoningCheck } from '../wallet/security/address-poisoning';
 import { loadKnownAddresses, loadProtectedPolicy, rememberKnownAddresses } from '../wallet/storage';
+import { sendFromSession } from '../wallet/smart-account/session-send';
 import { approvalsAllowed, type ProtectedPolicy } from '../wallet/protected-policy';
 
 function sendStyles({ colors, field, radius, spacing, type }: Theme) {
@@ -261,9 +260,14 @@ export function SendScreen() {
             data,
             chainId: selectedChain.id,
           })
-        : token.native
-          ? (await sendNativeTransfer(session.mnemonic, recipient, units, selectedChain.id)).hash
-          : (await sendContractCall(session.mnemonic, token.address, data!, selectedChain.id)).hash;
+        : await sendFromSession({
+            session,
+            to: token.native ? recipient : token.address,
+            value: token.native ? units : 0n,
+            data,
+            chainId: selectedChain.id,
+            native: token.native,
+          });
       setReview(false);
       setClearedSend(null);
       setTxHash(hash);

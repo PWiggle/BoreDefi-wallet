@@ -29,6 +29,7 @@ import { checkPreflight, estimateFeeWei, GAS_UNITS, preflightLine } from '../wal
 import { fetchBalance, fetchMaxFeePerGas } from '../wallet/rpc';
 import { balanceKeyFor, initialSpendView, spendBanner, spendViewReducer } from '../wallet/spend-view';
 import { bridgeQuoteKey, canReviewSwap, checkSwapPrice, swapBalanceGate, type PriceCheck } from '../wallet/swap-guard';
+import { sendFromSession } from '../wallet/smart-account/session-send';
 
 function otherChainId(current: ChainId): ChainId {
   return CHAIN_LIST.find((chain) => chain.id !== current)?.id ?? current;
@@ -261,10 +262,19 @@ export function BridgeScreen() {
               gasLimit: tx.gasLimit,
               chainId: selectedChain.id,
             })
-        : undefined;
+        : session.kind === 'passkey' || !session.mnemonic
+          ? (tx: { to?: string; data?: string; value?: bigint; gasLimit?: bigint; chainId: number }) =>
+              sendFromSession({
+                session,
+                to: tx.to ?? '',
+                value: tx.value ?? 0n,
+                data: tx.data,
+                chainId: selectedChain.id,
+              })
+          : undefined;
       if (quote.approvalAddress) {
         await ensureSpendAllowance({
-          mnemonic: session.mnemonic,
+          mnemonic: session.mnemonic ?? '',
           token: fromToken,
           owner: fromAddress,
           spender: quote.approvalAddress,
@@ -273,7 +283,7 @@ export function BridgeScreen() {
           sendTx,
         });
       }
-      const tx = await sendSwapTransaction(session.mnemonic, quote, selectedChain.id, sendTx);
+      const tx = await sendSwapTransaction(session.mnemonic ?? '', quote, selectedChain.id, sendTx);
       setReview(false);
       setTxHash(tx.hash);
     } catch (err) {

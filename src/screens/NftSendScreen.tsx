@@ -22,6 +22,8 @@ import { useWallet } from '../context/WalletContext';
 import type { MainStackParamList } from '../navigation';
 import { addressWarnings, checksumAddress } from '../wallet/address-safety';
 import { type NftItem, type NftStandard, sendNft, verifyNftOwnership } from '../wallet/nfts';
+import { sendFromSession } from '../wallet/smart-account/session-send';
+import { classicMnemonic } from '../wallet/session-kind';
 import { friendlyTxError } from '../wallet/tx-errors';
 import { approvalsAllowed, checkProtectedRecipient, recipientTailMatches, rememberRecipient } from '../wallet/protected-policy';
 import { getProvider } from '../wallet/rpc';
@@ -218,15 +220,39 @@ export function NftSendScreen() {
     }
     setBusy(true);
     try {
-      const tx = await sendNft({
-        mnemonic: session.mnemonic,
-        owner: session.address,
-        to: getAddress(to),
-        item: buildItem(),
-        amount: quantity,
-      });
+      const item = buildItem();
+      const recipient = getAddress(to);
+      let hash: string;
+      if (session.kind === 'passkey' || !session.mnemonic) {
+        await verifyNftOwnership(session.address, item, quantity ?? 1n);
+        const iface = new Interface(
+          item.standard === 'ERC-721'
+            ? ['function safeTransferFrom(address,address,uint256)']
+            : ['function safeTransferFrom(address,address,uint256,uint256,bytes)'],
+        );
+        const data =
+          item.standard === 'ERC-721'
+            ? iface.encodeFunctionData('safeTransferFrom', [session.address, recipient, BigInt(item.tokenId)])
+            : iface.encodeFunctionData('safeTransferFrom', [session.address, recipient, BigInt(item.tokenId), quantity ?? 1n, '0x']);
+        hash = await sendFromSession({
+          session,
+          to: item.contract,
+          value: 0n,
+          data,
+          chainId: item.chainId,
+        });
+      } else {
+        const tx = await sendNft({
+          mnemonic: classicMnemonic(session),
+          owner: session.address,
+          to: recipient,
+          item,
+          amount: quantity,
+        });
+        hash = tx.hash;
+      }
       setReview(false);
-      setTxHash(tx.hash);
+      setTxHash(hash);
       void rememberKnownAddresses('evm', [to]);
       if (protectedAsset) {
         const policy = await loadProtectedPolicy();

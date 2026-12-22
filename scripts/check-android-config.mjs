@@ -19,14 +19,17 @@ if (plugin?.[1]?.android?.compileSdkVersion !== 36) {
 if (plugin?.[1]?.android?.targetSdkVersion !== 36) {
   errors.push('targetSdkVersion is not 36');
 }
-if (app.expo.version !== '1.0.10') {
+if (app.expo.version !== '1.0.11') {
   errors.push(`version (versionName) is ${app.expo.version}`);
 }
-if (android.versionCode !== 37) {
+if (android.versionCode !== 38) {
   errors.push(`android.versionCode is ${android.versionCode}`);
 }
-if (app.expo.ios.buildNumber !== '24') {
+if (app.expo.ios.buildNumber !== '33') {
   errors.push(`ios.buildNumber is ${app.expo.ios.buildNumber}`);
+}
+if (!Array.isArray(app.expo.ios.associatedDomains) || !app.expo.ios.associatedDomains.includes('webcredentials:boredefi.com')) {
+  errors.push('ios.associatedDomains must include webcredentials:boredefi.com');
 }
 if (plugin?.[1]?.android?.useLegacyPackaging !== false) {
   errors.push('useLegacyPackaging is not false (16 KB zip alignment needs uncompressed native libs)');
@@ -40,4 +43,4 @@ if (errors.length) {
   process.exit(1);
 }
 
-console.log('Android package com.boredefi.wallet; versionName 1.0.10; versionCode 37; iOS buildNumber 24; compileSdk/targetSdk 36');
+console.log('Android package com.boredefi.wallet; versionName 1.0.11; versionCode 38; iOS buildNumber 33; compileSdk/targetSdk 36');

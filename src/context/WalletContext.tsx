@@ -17,6 +17,11 @@ import { autoLockMs, type AutoLockMode } from '../wallet/auto-lock';
 import { authenticateBiometrics, biometricAvailability } from '../wallet/biometrics';
 import { CHAINS, DEFAULT_CHAIN_ID, type ChainConfig, type ChainId } from '../wallet/chains';
 import { deriveAddress, generateMnemonic, isValidMnemonic, normalizeMnemonic, walletFromMnemonic } from '../wallet/mnemonic';
+import { addBackupPasskey, authenticatePasskey, createPasskeyAccount } from '../wallet/passkey/account';
+import { nativePasskeyStore } from '../wallet/passkey/native-store';
+import type { PasskeyAccountRecord } from '../wallet/passkey/types';
+import { classicMnemonic, type WalletKind, type WalletSession } from '../wallet/session-kind';
+import { isAccountDeployed } from '../wallet/smart-account/send';
 import { clearedPinLockState, isValidPin, nextPinLockState, remainingLockMs } from '../wallet/pin';
 import { createPromptGuard, withBiometricPrompt } from '../wallet/prompt-guard';
 import {
@@ -67,11 +72,7 @@ type PendingWallet = {
   imported: boolean;
 };
 
-type Session = {
-  mnemonic: string;
-  address: string;
-  dek: Uint8Array | null;
-};
+type Session = WalletSession;
 
 type WalletContextValue = {
   phase: Phase;
@@ -84,7 +85,11 @@ type WalletContextValue = {
   selectedChain: ChainConfig;
   biometricsReady: boolean;
   pinBackoffMs: number;
+  walletKind: WalletKind | null;
+  passkeyAccount: PasskeyAccountRecord | null;
   startCreate: () => Promise<void>;
+  startClassicChoice: () => void;
+  startPasskeyCreate: (pin?: string) => Promise<void>;
   startImport: () => void;
   cancelOnboarding: () => void;
   confirmBackupViewed: () => void;
@@ -110,6 +115,11 @@ type WalletContextValue = {
    * With a PIN it verifies the PIN (lockout rules apply); without one it asks for biometrics.
    */
   reauthenticate: (input: { pin?: string; reason: string }) => Promise<boolean>;
+  unlockWithPasskey: (pin?: string) => Promise<boolean>;
+  addPasskeyBackup: () => Promise<void>;
+  refreshPasskeyDeployment: () => Promise<boolean | null>;
+  switchToClassicWallet: () => Promise<void>;
+  switchToPasskeyWallet: () => Promise<void>;
 };
 
 const WalletContext = createContext<WalletContextValue | null>(null);
@@ -122,6 +132,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [biometricsReady, setBiometricsReady] = useState(false);
   const [pinBackoffMs, setPinBackoffMs] = useState(0);
   const [solanaAddress, setSolanaAddress] = useState<string | null>(null);
+  const [passkeyAccount, setPasskeyAccount] = useState<PasskeyAccountRecord | null>(null);
+  const [walletKind, setWalletKind] = useState<WalletKind | null>(null);
   const settingsRef = useRef(settings);
   const hiddenAtRef = useRef<number | null>(null);
   const lockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -146,16 +158,19 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       try {
-        const [exists, storedSettings, bio] = await Promise.all([
+        const [exists, storedSettings, bio, passkey] = await Promise.all([
           hasPersistedWallet(),
           loadSettings(),
           biometricAvailability(),
+          nativePasskeyStore.loadAccount(),
         ]);
         if (cancelled) {
           return;
         }
         setSettings(storedSettings);
         settingsRef.current = storedSettings;
+        setPasskeyAccount(passkey);
+        setWalletKind(exists ? (passkey && storedSettings.walletKind === 'passkey' ? 'passkey' : 'classic') : null);
         setPinBackoffMs(remainingLockMs(storedSettings.pinLockUntil));
         setBiometricsReady(bio.hardware && bio.enrolled);
         setPhase(exists ? 'locked' : 'welcome');
@@ -281,6 +296,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setPhase('backup');
   }, []);
 
+  const startClassicChoice = useCallback(() => {
+    setPending(null);
+    setPhase('welcome');
+  }, []);
+
   const startImport = useCallback(() => {
     setPending(null);
     setPhase('import');
@@ -320,8 +340,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const persistSession = useCallback(async (next: Session) => {
     // Warm the BIP39 seed cache while the securing spinner is up, so later
     // sends and signatures do not re-run PBKDF2 on the JS thread.
-    await walletFromMnemonic(next.mnemonic);
+    if (next.mnemonic) {
+      await walletFromMnemonic(next.mnemonic);
+    }
     setSession(next);
+    setWalletKind(next.kind);
     setPending(null);
     setPhase('unlocked');
   }, []);
@@ -350,6 +373,39 @@ export function WalletProvider({ children }: { children: ReactNode }) {
 
   /** Run an OS biometric prompt (or gated keychain read) with the auto-lock guard held. */
   const guarded = useCallback(<T,>(run: () => Promise<T>, onError: T) => withBiometricPrompt<T>(promptGuardRef.current, run, onError), []);
+
+  const startPasskeyCreate = useCallback(
+    async (pin?: string) => {
+      const record = await guarded(
+        () =>
+          createPasskeyAccount({
+            store: nativePasskeyStore,
+            prompt: 'Create your BoreDefi passkey',
+            pin,
+            preferWebAuthn: true,
+          }),
+        null,
+      );
+      if (!record) {
+        throw new Error('Passkey creation was cancelled.');
+      }
+      setPasskeyAccount(record);
+      await persistSettings({
+        ...settingsRef.current,
+        walletKind: 'passkey',
+        backupCompleted: true,
+        biometricsEnabled: true,
+      });
+      logger.info('Passkey smart wallet ready', { address: record.address });
+      await persistSession({
+        kind: 'passkey',
+        mnemonic: null,
+        address: record.address,
+        dek: null,
+      });
+    },
+    [guarded, persistSession, persistSettings],
+  );
 
   /** Store the vault key behind OS biometrics. Android shows the system prompt here. False if cancelled/unavailable. */
   const storeGatedDek = useCallback(
@@ -422,9 +478,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         backupCompleted: true,
         ...clearedPinLockState(),
       };
-      await persistSettings(nextSettings);
+      await persistSettings({ ...nextSettings, walletKind: 'classic' });
       logger.info('Wallet created locally', { address: pending.address });
       await persistSession({
+        kind: 'classic',
         mnemonic: pending.mnemonic,
         address: pending.address,
         dek: sealed.dek,
@@ -448,7 +505,12 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         // Biometric re-enrolment is best effort. It must never block a correct PIN.
         logger.warn('Biometric key refresh failed', { message: error instanceof Error ? error.message : 'unknown' });
       }
-      await persistSession({ ...result.opened, dek: result.opened.dek.length ? result.opened.dek : null });
+      await persistSession({
+        kind: 'classic',
+        mnemonic: result.opened.mnemonic,
+        address: result.opened.address,
+        dek: result.opened.dek.length ? result.opened.dek : null,
+      });
       return true;
     },
     [openWithPin, persistSession, refreshGatedDek],
@@ -469,7 +531,12 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     try {
       const r = await runBiometric('Unlock BoreDefi Wallet');
       if (r.status !== 'ok') return r.status;
-      await persistSession(r.opened);
+      await persistSession({
+        kind: 'classic',
+        mnemonic: r.opened.mnemonic,
+        address: r.opened.address,
+        dek: r.opened.dek,
+      });
       return 'ok';
     } catch {
       return 'cancelled';
@@ -579,15 +646,30 @@ export function WalletProvider({ children }: { children: ReactNode }) {
 
   const resetWallet = useCallback(
     async (pin: string) => {
-      const result = await openWithPin(pin);
-      // A vault whose device keys are gone can never be opened again, so it can be reset without the PIN.
-      if (result.status !== 'ok' && result.status !== 'device-keys-missing') {
-        return false;
+      if (settingsRef.current.walletKind === 'passkey' || walletKind === 'passkey') {
+        try {
+          await authenticatePasskey({
+            store: nativePasskeyStore,
+            challenge: new Uint8Array(32),
+            prompt: 'Confirm deleting this Passkey Smart Wallet',
+            pin: pin || undefined,
+          });
+        } catch {
+          return false;
+        }
+      } else {
+        const result = await openWithPin(pin);
+        // A vault whose device keys are gone can never be opened again, so it can be reset without the PIN.
+        if (result.status !== 'ok' && result.status !== 'device-keys-missing') {
+          return false;
+        }
       }
       await clearAllWalletData();
       clearSolanaKeyCache();
       setSession(null);
       setPending(null);
+      setPasskeyAccount(null);
+      setWalletKind(null);
       await persistSettings({
         ...defaultSettings,
         selectedChainId: DEFAULT_CHAIN_ID,
@@ -595,13 +677,26 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       setPhase('welcome');
       return true;
     },
-    [openWithPin, persistSettings],
+    [openWithPin, persistSettings, walletKind],
   );
 
   const reauthenticate = useCallback(
     async ({ pin, reason }: { pin?: string; reason: string }) => {
       if (!session) {
         return false;
+      }
+      if (session.kind === 'passkey') {
+        try {
+          await authenticatePasskey({
+            store: nativePasskeyStore,
+            challenge: new Uint8Array(32),
+            prompt: reason,
+            pin,
+          });
+          return true;
+        } catch {
+          return false;
+        }
       }
       if (pin !== undefined) {
         return (await openWithPin(pin)).status === 'ok';
@@ -611,6 +706,91 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     },
     [openWithPin, runBiometric, session],
   );
+
+  const unlockWithPasskey = useCallback(
+    async (pin?: string) => {
+      const account = (await nativePasskeyStore.loadAccount()) ?? passkeyAccount;
+      if (!account) {
+        return false;
+      }
+      try {
+        const assertion = await guarded(
+          () =>
+            authenticatePasskey({
+              store: nativePasskeyStore,
+              challenge: new Uint8Array(32),
+              prompt: 'Unlock BoreDefi Wallet',
+              pin,
+            }),
+          null,
+        );
+        if (!assertion) {
+          return false;
+        }
+        setPasskeyAccount(account);
+        await persistSession({
+          kind: 'passkey',
+          mnemonic: null,
+          address: account.address,
+          dek: null,
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [guarded, passkeyAccount, persistSession],
+  );
+
+  const addPasskeyBackup = useCallback(async () => {
+    const next = await guarded(
+      () => addBackupPasskey({ store: nativePasskeyStore, prompt: 'Add a backup BoreDefi passkey' }),
+      null,
+    );
+    if (!next) {
+      throw new Error('Backup passkey was cancelled.');
+    }
+    setPasskeyAccount(next);
+  }, [guarded]);
+
+  const refreshPasskeyDeployment = useCallback(async () => {
+    const account = passkeyAccount ?? (await nativePasskeyStore.loadAccount());
+    if (!account) {
+      return null;
+    }
+    const deployed = await isAccountDeployed(account.address, settingsRef.current.selectedChainId);
+    const next = { ...account, deployed };
+    await nativePasskeyStore.saveAccount(next);
+    setPasskeyAccount(next);
+    return deployed;
+  }, [passkeyAccount]);
+
+  const switchToClassicWallet = useCallback(async () => {
+    const vaultExists = await hasPersistedWallet();
+    const vault = await import('../wallet/storage').then((m) => m.loadStoredVault());
+    if (vault) {
+      await patchSettings({ walletKind: 'classic' });
+      setWalletKind('classic');
+      lock();
+      setPhase('locked');
+      return;
+    }
+    void vaultExists;
+    setSession(null);
+    setPhase('welcome');
+  }, [lock, patchSettings]);
+
+  const switchToPasskeyWallet = useCallback(async () => {
+    const account = await nativePasskeyStore.loadAccount();
+    if (!account) {
+      throw new Error('No Passkey Smart Wallet is stored on this device.');
+    }
+    await patchSettings({ walletKind: 'passkey' });
+    setPasskeyAccount(account);
+    setWalletKind('passkey');
+    lock();
+    setPhase('locked');
+  }, [lock, patchSettings]);
 
   const value = useMemo<WalletContextValue>(
     () => ({
@@ -623,7 +803,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       selectedChain: CHAINS[settings.selectedChainId],
       biometricsReady,
       pinBackoffMs,
+      walletKind,
+      passkeyAccount,
       startCreate,
+      startClassicChoice,
+      startPasskeyCreate,
       startImport,
       cancelOnboarding,
       confirmBackupViewed,
@@ -644,6 +828,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       revealWithBiometrics,
       resetWallet,
       reauthenticate,
+      unlockWithPasskey,
+      addPasskeyBackup,
+      refreshPasskeyDeployment,
+      switchToClassicWallet,
+      switchToPasskeyWallet,
     }),
     [
       reauthenticate,
@@ -671,9 +860,18 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       settings,
       solanaAddress,
       startCreate,
+      startClassicChoice,
+      startPasskeyCreate,
       startImport,
       unlockWithBiometrics,
+      unlockWithPasskey,
       unlockWithPin,
+      walletKind,
+      passkeyAccount,
+      addPasskeyBackup,
+      refreshPasskeyDeployment,
+      switchToClassicWallet,
+      switchToPasskeyWallet,
     ],
   );
 

@@ -8,6 +8,8 @@ import { reviewDappRequest } from './request-review';
 import { assertShieldClearance } from './shield';
 import { resolveGasLimit, sendWithBufferedGas } from './gas-limit';
 import { connectedWallet } from './rpc';
+import { nativePasskeyStore } from './passkey/native-store';
+import { sendSmartWalletCall, signSmartWalletMessage } from './smart-account/send';
 import { solanaKeypairFromMnemonic, signSolanaMessage } from './solana/derive';
 import { signSolanaWcMessage, signSolanaWcTransaction } from './solana/wc-solana';
 import { hexToUtf8, parseSwitchChainId, pickSignMessage } from './wc';
@@ -38,7 +40,7 @@ function parseTypedData(raw: unknown): { domain: Record<string, unknown>; types:
 }
 
 export async function handleWalletConnectRequest(input: {
-  mnemonic: string;
+  mnemonic: string | null;
   address: string;
   method: string;
   params: unknown[];
@@ -47,8 +49,12 @@ export async function handleWalletConnectRequest(input: {
   clearance?: string | null;
   /** Solana address (same phrase, m/44'/501'/0'/0'). Required for solana_* methods. */
   solanaAddress?: string | null;
+  passkey?: { qx: string; qy: string } | null;
 }): Promise<WalletConnectRequestResult> {
   const { mnemonic, address, method, params, chainId } = input;
+  if (!mnemonic) {
+    return handlePasskeyWalletConnectRequest(input);
+  }
   if (method === 'solana_signMessage' || method === 'solana_signTransaction') {
     if (!input.solanaAddress) {
       throw new Error('Solana is not turned on in this wallet.');
@@ -169,6 +175,90 @@ function asTransaction(raw: unknown): {
     gasPrice: tx.gasPrice ? BigInt(tx.gasPrice) : undefined,
     nonce: tx.nonce ? Number(tx.nonce) : undefined,
   };
+}
+
+async function handlePasskeyWalletConnectRequest(input: {
+  address: string;
+  method: string;
+  params: unknown[];
+  chainId: ChainId;
+  clearance?: string | null;
+  passkey?: { qx: string; qy: string } | null;
+}): Promise<WalletConnectRequestResult> {
+  const { address, method, params, chainId } = input;
+  if (method === 'solana_signMessage' || method === 'solana_signTransaction') {
+    throw new Error('Solana needs a classic self-custody wallet with a recovery phrase.');
+  }
+  if (method === 'eth_sign') {
+    throw new Error(ETH_SIGN_BLOCKED);
+  }
+  const verdict = await evaluateProtectedRequest({ method, params, chainId, owner: address, simulation: 'auto' });
+  if (verdict) {
+    assertProtectedClearance(verdict, input.clearance);
+  }
+  if (method !== 'eth_accounts' && method !== 'eth_requestAccounts') {
+    const reviewed = await reviewDappRequest({ method, params, chainId, owner: address });
+    if (reviewed.preview.shield) {
+      assertShieldClearance(reviewed.preview.shield);
+    }
+  }
+  switch (method) {
+    case 'eth_accounts':
+    case 'eth_requestAccounts':
+      return { kind: 'accounts', value: [address] };
+    case 'wallet_revokePermissions':
+      return { kind: 'switched', value: true };
+    case 'personal_sign':
+    case 'eth_signTypedData':
+    case 'eth_signTypedData_v3':
+    case 'eth_signTypedData_v4': {
+      const signature = await signSmartWalletMessage({
+        store: nativePasskeyStore,
+        sender: address,
+        chainId,
+        method,
+        params,
+        clearance: input.clearance,
+      });
+      return { kind: 'signature', value: signature };
+    }
+    case 'eth_sendTransaction':
+    case 'eth_signTransaction': {
+      const tx = asTransaction(params[0]);
+      if (!tx.to) {
+        throw new Error('Transaction is missing a recipient.');
+      }
+      const account = await nativePasskeyStore.loadAccount();
+      const owner = input.passkey ?? (account?.owners[0] ? { qx: account.owners[0].publicKey.x, qy: account.owners[0].publicKey.y } : null);
+      if (!owner) {
+        throw new Error('Passkey owner is missing.');
+      }
+      const sent = await sendSmartWalletCall({
+        store: nativePasskeyStore,
+        sender: address,
+        ownerQx: owner.qx,
+        ownerQy: owner.qy,
+        to: tx.to,
+        value: tx.value ?? 0n,
+        data: tx.data ?? '0x',
+        chainId,
+        clearance: input.clearance,
+      });
+      return { kind: method === 'eth_signTransaction' ? 'signature' : 'hash', value: sent.hash };
+    }
+    case 'wallet_switchEthereumChain':
+    case 'wallet_addEthereumChain': {
+      const next = parseSwitchChainId(params);
+      if (!next) {
+        throw new Error('That chain is not supported.');
+      }
+      return { kind: 'switch', chainId: next };
+    }
+    case 'wallet_getCapabilities':
+      return { kind: 'signature', value: '{}' };
+    default:
+      throw new Error(`Method ${method} is not supported.`);
+  }
 }
 
 export function recoverPersonalSignaturePreview(message: string): string {

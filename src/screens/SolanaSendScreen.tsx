@@ -209,6 +209,9 @@ export function SolanaSendScreen() {
         throw new Error('The send changed. Review it again.');
       }
       // Fresh blockhash at confirm time; simulation runs again inside broadcastAndConfirm.
+      if (!session.mnemonic) {
+        throw new Error('Solana needs a classic self-custody wallet with a recovery phrase.');
+      }
       const signed = await signPlan(session.mnemonic, solanaAddress, plan);
       const result = await broadcastAndConfirm(signed);
       setReview(false);
