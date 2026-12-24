@@ -55,13 +55,13 @@ test('wrap pairs are exactly native ↔ wrapped native on every chain', () => {
       for (const b of tokens) {
         if (a.address === b.address) continue;
         const expected =
-          (a.native && b.address.toLowerCase() === WRAPPED_NATIVE[chain.id].toLowerCase()) ||
-          (b.native && a.address.toLowerCase() === WRAPPED_NATIVE[chain.id].toLowerCase());
+          (a.native && b.address.toLowerCase() === WRAPPED_NATIVE[chain.id as keyof typeof WRAPPED_NATIVE].toLowerCase()) ||
+          (b.native && a.address.toLowerCase() === WRAPPED_NATIVE[chain.id as keyof typeof WRAPPED_NATIVE].toLowerCase());
         assert.equal(isWrapPair(chain.id, a, b), expected, `${chain.name} ${a.symbol}->${b.symbol}`);
       }
     }
     // each chain's list contains its wrapped native
-    assert.ok(tokens.some((t) => t.address.toLowerCase() === WRAPPED_NATIVE[chain.id].toLowerCase()), chain.name);
+    assert.ok(tokens.some((t) => t.address.toLowerCase() === WRAPPED_NATIVE[chain.id as keyof typeof WRAPPED_NATIVE].toLowerCase()), chain.name);
     assert.ok(native);
   }
   // Polygon's WETH is bridged ETH, not wrapped POL

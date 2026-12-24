@@ -1,4 +1,21 @@
-export type ChainId = 1 | 10 | 56 | 137 | 8453 | 42161 | 43114 | 33139;
+export type BuiltinChainId =
+  | 1
+  | 10
+  | 25
+  | 56
+  | 137
+  | 146
+  | 324
+  | 8453
+  | 42161
+  | 43114
+  | 33139
+  | 534352
+  | 59144
+  | 81457;
+
+/** Any registered EVM chain id: a built-in network or a user-added custom network. */
+export type ChainId = number;
 
 export type ChainConfig = {
   id: ChainId;
@@ -13,6 +30,8 @@ export type ChainConfig = {
   explorerAddress: string;
   activityUrl: string;
   nftApi?: string;
+  /** True for a user-added network stored on this device. */
+  custom?: boolean;
 };
 
 /** Public JSON-RPC list. An env override is tried first, then these defaults. */
@@ -79,9 +98,43 @@ const publicRpc = {
     'https://apechain.drpc.org',
     'https://33139.rpc.thirdweb.com',
   ]),
+  // Top EVM L2s / chains added 2026-12-24. Each first URL answered eth_chainId for that network.
+  zksync: chainRpc(process.env.EXPO_PUBLIC_ZKSYNC_RPC, [
+    'https://mainnet.era.zksync.io',
+    'https://zksync.drpc.org',
+    'https://1rpc.io/zksync2-era',
+  ]),
+  linea: chainRpc(process.env.EXPO_PUBLIC_LINEA_RPC, [
+    'https://linea-rpc.publicnode.com',
+    'https://rpc.linea.build',
+    'https://linea.drpc.org',
+    'https://1rpc.io/linea',
+  ]),
+  blast: chainRpc(process.env.EXPO_PUBLIC_BLAST_RPC, [
+    'https://rpc.blast.io',
+    'https://blast-rpc.publicnode.com',
+    'https://blast.din.dev/rpc',
+  ]),
+  sonic: chainRpc(process.env.EXPO_PUBLIC_SONIC_RPC, [
+    'https://rpc.soniclabs.com',
+    'https://sonic-rpc.publicnode.com',
+    'https://sonic.drpc.org',
+  ]),
+  scroll: chainRpc(process.env.EXPO_PUBLIC_SCROLL_RPC, [
+    'https://scroll-rpc.publicnode.com',
+    'https://rpc.scroll.io',
+    'https://scroll.drpc.org',
+    'https://1rpc.io/scroll',
+  ]),
+  cronos: chainRpc(process.env.EXPO_PUBLIC_CRONOS_RPC, [
+    'https://cronos-evm-rpc.publicnode.com',
+    'https://evm.cronos.org',
+    'https://cronos.drpc.org',
+    'https://1rpc.io/cro',
+  ]),
 };
 
-export const CHAINS: Record<ChainId, ChainConfig> = {
+export const CHAINS: Record<BuiltinChainId, ChainConfig> = {
   1: {
     id: 1,
     name: 'Ethereum',
@@ -170,6 +223,69 @@ export const CHAINS: Record<ChainId, ChainConfig> = {
     activityUrl: 'https://apechain.calderaexplorer.xyz/api',
     nftApi: 'https://apechain.calderaexplorer.xyz/api/v2',
   },
+  324: {
+    id: 324,
+    name: 'zkSync Era',
+    symbol: 'ETH',
+    decimals: 18,
+    ...publicRpc.zksync,
+    explorerTx: 'https://explorer.zksync.io/tx/',
+    explorerAddress: 'https://explorer.zksync.io/address/',
+    activityUrl: 'https://zksync.blockscout.com/api',
+    nftApi: 'https://zksync.blockscout.com/api/v2',
+  },
+  59144: {
+    id: 59144,
+    name: 'Linea',
+    symbol: 'ETH',
+    decimals: 18,
+    ...publicRpc.linea,
+    explorerTx: 'https://lineascan.build/tx/',
+    explorerAddress: 'https://lineascan.build/address/',
+    activityUrl: 'https://explorer.linea.build/api',
+    nftApi: 'https://explorer.linea.build/api/v2',
+  },
+  81457: {
+    id: 81457,
+    name: 'Blast',
+    symbol: 'ETH',
+    decimals: 18,
+    ...publicRpc.blast,
+    explorerTx: 'https://blastscan.io/tx/',
+    explorerAddress: 'https://blastscan.io/address/',
+    activityUrl: 'https://blast.blockscout.com/api',
+  },
+  146: {
+    id: 146,
+    name: 'Sonic',
+    symbol: 'S',
+    decimals: 18,
+    ...publicRpc.sonic,
+    explorerTx: 'https://sonicscan.org/tx/',
+    explorerAddress: 'https://sonicscan.org/address/',
+    activityUrl: 'https://sonicscan.org/api',
+  },
+  534352: {
+    id: 534352,
+    name: 'Scroll',
+    symbol: 'ETH',
+    decimals: 18,
+    ...publicRpc.scroll,
+    explorerTx: 'https://scrollscan.com/tx/',
+    explorerAddress: 'https://scrollscan.com/address/',
+    activityUrl: 'https://scroll.blockscout.com/api',
+    nftApi: 'https://scroll.blockscout.com/api/v2',
+  },
+  25: {
+    id: 25,
+    name: 'Cronos',
+    symbol: 'CRO',
+    decimals: 18,
+    ...publicRpc.cronos,
+    explorerTx: 'https://cronoscan.com/tx/',
+    explorerAddress: 'https://cronoscan.com/address/',
+    activityUrl: 'https://cronos.org/explorer/api',
+  },
 };
 
 export const CHAIN_LIST: ChainConfig[] = [
@@ -181,14 +297,39 @@ export const CHAIN_LIST: ChainConfig[] = [
   CHAINS[56],
   CHAINS[43114],
   CHAINS[33139],
+  CHAINS[324],
+  CHAINS[59144],
+  CHAINS[81457],
+  CHAINS[146],
+  CHAINS[534352],
+  CHAINS[25],
 ];
 
 export const DEFAULT_CHAIN_ID: ChainId = 1;
 
-const CHAIN_IDS = new Set<number>(CHAIN_LIST.map((chain) => chain.id));
+const BUILTIN_CHAIN_IDS = new Set<number>(CHAIN_LIST.map((chain) => chain.id));
+
+let customChains: ChainConfig[] = [];
+
+export function isBuiltinChainId(value: number): value is BuiltinChainId {
+  return BUILTIN_CHAIN_IDS.has(value);
+}
+
+export function replaceCustomChains(chains: readonly ChainConfig[]): void {
+  customChains = chains.map((chain) => ({ ...chain, custom: true, rpcUrls: [...chain.rpcUrls] }));
+}
+
+export function customChainList(): ChainConfig[] {
+  return customChains.map((chain) => ({ ...chain, rpcUrls: [...chain.rpcUrls] }));
+}
+
+/** Built-in networks first, then user-added custom networks. */
+export function listChains(): ChainConfig[] {
+  return [...CHAIN_LIST, ...customChains];
+}
 
 export function isChainId(value: number): value is ChainId {
-  return CHAIN_IDS.has(value);
+  return isBuiltinChainId(value) || customChains.some((chain) => chain.id === value);
 }
 
 export function parseChainId(value: string | number): ChainId | null {
@@ -197,4 +338,27 @@ export function parseChainId(value: string | number): ChainId | null {
     return null;
   }
   return isChainId(numeric) ? numeric : null;
+}
+
+export function tryGetChain(chainId: number): ChainConfig | null {
+  if (isBuiltinChainId(chainId)) {
+    return CHAINS[chainId];
+  }
+  return customChains.find((chain) => chain.id === chainId) ?? null;
+}
+
+export function getChain(chainId: number): ChainConfig {
+  const chain = tryGetChain(chainId);
+  if (!chain) {
+    throw new Error(`Unsupported network ${chainId}.`);
+  }
+  return chain;
+}
+
+export function chainName(chainId: number): string {
+  return tryGetChain(chainId)?.name ?? `chain ${chainId}`;
+}
+
+export function chainSymbol(chainId: number): string {
+  return tryGetChain(chainId)?.symbol ?? 'ETH';
 }

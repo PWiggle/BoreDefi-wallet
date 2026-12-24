@@ -10,7 +10,7 @@ import {
 } from 'react';
 
 import { logger } from '../logger';
-import { CHAINS, parseChainId, type ChainId } from '../wallet/chains';
+import { chainName, parseChainId, type ChainId } from '../wallet/chains';
 import {
   WALLETCONNECT_EVENTS,
   WALLETCONNECT_METHODS,
@@ -120,7 +120,7 @@ const ERR_UNSUPPORTED_CHAIN = { code: 5100, message: 'Unsupported chain for this
 function chainLabel(caip: string): string {
   if (caip.startsWith('eip155:')) {
     const id = parseChainId(caip.slice(7));
-    return id ? CHAINS[id].name : caip;
+    return id ? chainName(id) : caip;
   }
   return SOLANA_WC_CHAINS[caip] ?? caip;
 }
@@ -572,7 +572,7 @@ export function useWalletConnect(): WalletConnectContextValue {
 export function describeRequest(request: RequestInfo): string {
   if (request.method === 'eth_sendTransaction') {
     const tx = request.params[0] as { to?: string; value?: string } | undefined;
-    return `Send a transaction on ${CHAINS[request.chainId].name}${tx?.to ? ` to ${tx.to}` : ''}.`;
+    return `Send a transaction on ${chainName(request.chainId)}${tx?.to ? ` to ${tx.to}` : ''}.`;
   }
   if (request.method === 'solana_signMessage') {
     return `Sign a Solana message for ${request.peerName}.`;
@@ -581,7 +581,7 @@ export function describeRequest(request: RequestInfo): string {
     return `Sign a Solana transaction for ${request.peerName}. BoreDefi does not send it; the dApp does.`;
   }
   if (request.method.startsWith('eth_sign') || request.method === 'personal_sign') {
-    return `Sign a message for ${request.peerName} on ${CHAINS[request.chainId].name}.`;
+    return `Sign a message for ${request.peerName} on ${chainName(request.chainId)}.`;
   }
   if (request.method === 'wallet_switchEthereumChain' || request.method === 'wallet_addEthereumChain') {
     const next = parseChainId(
@@ -589,7 +589,7 @@ export function describeRequest(request: RequestInfo): string {
         ? Number.parseInt(String((request.params[0] as { chainId?: string }).chainId ?? '0x0'), 16)
         : 0,
     );
-    return next ? `Switch to ${CHAINS[next].name}.` : 'Switch network.';
+    return next ? `Switch to ${chainName(next)}.` : 'Switch network.';
   }
   return `${request.method} from ${request.peerName}`;
 }

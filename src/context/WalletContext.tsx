@@ -15,7 +15,23 @@ import { logger } from '../logger';
 import type { AppearanceMode } from '../theme';
 import { autoLockMs, type AutoLockMode } from '../wallet/auto-lock';
 import { authenticateBiometrics, biometricAvailability } from '../wallet/biometrics';
-import { CHAINS, DEFAULT_CHAIN_ID, type ChainConfig, type ChainId } from '../wallet/chains';
+import { DEFAULT_CHAIN_ID, getChain, tryGetChain, type ChainConfig, type ChainId } from '../wallet/chains';
+import {
+  addCustomNetwork,
+  removeCustomNetwork,
+  validateCustomNetworkInput,
+  verifyRpcChainId,
+  type CustomNetworkInput,
+  type CustomNetworkRecord,
+} from '../wallet/custom-networks';
+import {
+  addCustomToken,
+  readErc20Metadata,
+  removeCustomToken,
+  type CustomTokenRecord,
+} from '../wallet/custom-tokens';
+import { builtinTokensForChain } from '../wallet/tokens';
+import { readWithFallback, resetRpcProviders } from '../wallet/rpc';
 import { deriveAddress, generateMnemonic, isValidMnemonic, normalizeMnemonic, walletFromMnemonic } from '../wallet/mnemonic';
 import { addBackupPasskey, authenticatePasskey, createPasskeyAccount } from '../wallet/passkey/account';
 import { nativePasskeyStore } from '../wallet/passkey/native-store';
@@ -29,7 +45,11 @@ import {
   clearBiometricDek,
   defaultSettings,
   hasPersistedWallet,
+  loadCustomNetworks,
+  loadCustomTokens,
   loadSettings,
+  saveCustomNetworks,
+  saveCustomTokens,
   saveSplitBackupAt,
   saveBiometricDek,
   saveSettings,
@@ -83,6 +103,8 @@ type WalletContextValue = {
   /** Solana address from the same recovery phrase (m/44'/501'/0'/0'). Null when Solana is switched off or still deriving. */
   solanaAddress: string | null;
   selectedChain: ChainConfig;
+  customNetworks: CustomNetworkRecord[];
+  customTokens: CustomTokenRecord[];
   biometricsReady: boolean;
   pinBackoffMs: number;
   walletKind: WalletKind | null;
@@ -100,6 +122,10 @@ type WalletContextValue = {
   unlockWithBiometrics: () => Promise<BiometricUnlockResult>;
   lock: () => void;
   setSelectedChain: (chainId: ChainId) => Promise<void>;
+  saveCustomNetwork: (input: CustomNetworkInput, editingId?: number) => Promise<void>;
+  deleteCustomNetwork: (chainId: number) => Promise<void>;
+  importCustomToken: (chainId: number, address: string) => Promise<CustomTokenRecord>;
+  deleteCustomToken: (chainId: number, address: string) => Promise<void>;
   setBiometricsEnabled: (enabled: boolean) => Promise<void>;
   setAutoLock: (mode: AutoLockMode) => Promise<void>;
   setAppearance: (mode: AppearanceMode) => Promise<void>;
@@ -134,6 +160,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [solanaAddress, setSolanaAddress] = useState<string | null>(null);
   const [passkeyAccount, setPasskeyAccount] = useState<PasskeyAccountRecord | null>(null);
   const [walletKind, setWalletKind] = useState<WalletKind | null>(null);
+  const [customNetworks, setCustomNetworks] = useState<CustomNetworkRecord[]>([]);
+  const [customTokens, setCustomTokens] = useState<CustomTokenRecord[]>([]);
   const settingsRef = useRef(settings);
   const hiddenAtRef = useRef<number | null>(null);
   const lockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -158,15 +186,19 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       try {
-        const [exists, storedSettings, bio, passkey] = await Promise.all([
+        const [exists, storedSettings, bio, passkey, networks, tokens] = await Promise.all([
           hasPersistedWallet(),
           loadSettings(),
           biometricAvailability(),
           nativePasskeyStore.loadAccount(),
+          loadCustomNetworks(),
+          loadCustomTokens(),
         ]);
         if (cancelled) {
           return;
         }
+        setCustomNetworks(networks);
+        setCustomTokens(tokens);
         setSettings(storedSettings);
         settingsRef.current = storedSettings;
         setPasskeyAccount(passkey);
@@ -550,6 +582,77 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     [patchSettings],
   );
 
+  const saveCustomNetwork = useCallback(
+    async (input: CustomNetworkInput, editingId?: number) => {
+      const current = await loadCustomNetworks();
+      const checked = validateCustomNetworkInput(input, {
+        existingIds: current.map((item) => item.id),
+        editingId,
+      });
+      if (!checked.ok) {
+        throw new Error(checked.reason);
+      }
+      const verified = await verifyRpcChainId(checked.record.rpcUrl, checked.record.id);
+      if (!verified.ok) {
+        throw new Error(verified.reason);
+      }
+      const nextRecords = editingId && editingId !== checked.record.id
+        ? addCustomNetwork(removeCustomNetwork(current, editingId), checked.record)
+        : addCustomNetwork(current, checked.record);
+      const saved = await saveCustomNetworks(nextRecords);
+      resetRpcProviders(checked.record.id);
+      if (editingId && editingId !== checked.record.id) {
+        resetRpcProviders(editingId);
+      }
+      setCustomNetworks(saved);
+    },
+    [],
+  );
+
+  const deleteCustomNetwork = useCallback(
+    async (chainId: number) => {
+      const current = await loadCustomNetworks();
+      const saved = await saveCustomNetworks(removeCustomNetwork(current, chainId));
+      resetRpcProviders(chainId);
+      setCustomNetworks(saved);
+      const remainingTokens = (await loadCustomTokens()).filter((item) => item.chainId !== chainId);
+      setCustomTokens(await saveCustomTokens(remainingTokens));
+      if (settingsRef.current.selectedChainId === chainId) {
+        await patchSettings({ selectedChainId: DEFAULT_CHAIN_ID });
+      }
+    },
+    [patchSettings],
+  );
+
+  const importCustomToken = useCallback(async (chainId: number, address: string) => {
+    const metadata = await readErc20Metadata(address, async (to, data) => {
+      const result = await readWithFallback(chainId, (provider) => provider.call({ to, data }));
+      return String(result);
+    });
+    if (!metadata.ok) {
+      throw new Error(metadata.reason);
+    }
+    const { getAddress } = await import('ethers');
+    const record: CustomTokenRecord = {
+      chainId,
+      address: getAddress(address),
+      symbol: metadata.symbol,
+      name: metadata.name,
+      decimals: metadata.decimals,
+    };
+    const current = await loadCustomTokens();
+    const builtin = builtinTokensForChain(chainId).map((item) => item.address);
+    const saved = await saveCustomTokens(addCustomToken(current, record, builtin));
+    setCustomTokens(saved);
+    return record;
+  }, []);
+
+  const deleteCustomToken = useCallback(async (chainId: number, address: string) => {
+    const current = await loadCustomTokens();
+    const saved = await saveCustomTokens(removeCustomToken(current, chainId, address));
+    setCustomTokens(saved);
+  }, []);
+
   const setBiometricsEnabled = useCallback(
     async (enabled: boolean) => {
       if (!enabled) {
@@ -666,6 +769,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       }
       await clearAllWalletData();
       clearSolanaKeyCache();
+      resetRpcProviders();
+      setCustomNetworks([]);
+      setCustomTokens([]);
       setSession(null);
       setPending(null);
       setPasskeyAccount(null);
@@ -800,7 +906,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       settings,
       address: session?.address ?? pending?.address ?? null,
       solanaAddress: session ? solanaAddress : null,
-      selectedChain: CHAINS[settings.selectedChainId],
+      selectedChain: tryGetChain(settings.selectedChainId) ?? getChain(DEFAULT_CHAIN_ID),
+      customNetworks,
+      customTokens,
       biometricsReady,
       pinBackoffMs,
       walletKind,
@@ -818,6 +926,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       unlockWithBiometrics,
       lock,
       setSelectedChain,
+      saveCustomNetwork,
+      deleteCustomNetwork,
+      importCustomToken,
+      deleteCustomToken,
       setBiometricsEnabled,
       setAutoLock,
       setAppearance,
@@ -857,6 +969,12 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       setBiometricsEnabled,
       setHideBalances,
       setSelectedChain,
+      saveCustomNetwork,
+      deleteCustomNetwork,
+      importCustomToken,
+      deleteCustomToken,
+      customNetworks,
+      customTokens,
       settings,
       solanaAddress,
       startCreate,

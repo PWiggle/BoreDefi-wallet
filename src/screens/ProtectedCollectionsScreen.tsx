@@ -11,7 +11,7 @@ import { Screen } from '../components/Screen';
 import { WarningBanner } from '../components/WarningBanner';
 import { useTheme, useThemedStyles, type Theme } from '../context/ThemeContext';
 import { useWallet } from '../context/WalletContext';
-import { CHAINS, CHAIN_LIST, type ChainId } from '../wallet/chains';
+import { CHAINS, chainName, listChains, type ChainId } from '../wallet/chains';
 import {
   addAddressBookEntry,
   approvalWindowRemainingMs,
@@ -115,7 +115,7 @@ export function ProtectedCollectionsScreen() {
         notes.push('Approval history could not be loaded, so only well-known marketplaces were checked.');
       }
       if (result.failedChains.length) {
-        notes.push(`Could not check: ${result.failedChains.map((id) => CHAINS[id as ChainId].name).join(', ')}.`);
+        notes.push(`Could not check: ${result.failedChains.map((id) => chainName(id)).join(', ')}.`);
       }
       setScanNote(notes.join(' ') || null);
     } catch (err) {
@@ -192,7 +192,7 @@ export function ProtectedCollectionsScreen() {
         {(approvals ?? []).map((item) => (
           <View key={`${item.asset.key}-${item.spender}`} style={styles.row}>
             <View style={styles.copy}>
-              <Text style={styles.label}>{`${item.asset.name} · ${CHAINS[item.asset.chainId as ChainId].name}`}</Text>
+              <Text style={styles.label}>{`${item.asset.name} · ${chainName(item.asset.chainId)}`}</Text>
               <Text style={styles.help}>
                 {item.kind === 'operator' ? 'Can take ALL items: ' : 'Can spend your APE: '}
                 {item.spenderLabel}
@@ -218,7 +218,7 @@ export function ProtectedCollectionsScreen() {
           return (
             <View key={asset.key} style={styles.row}>
               <View style={styles.copy}>
-                <Text style={styles.label}>{`${asset.name}${asset.chainId !== 1 ? ` · ${CHAINS[asset.chainId as ChainId].name}` : ''}`}</Text>
+                <Text style={styles.label}>{`${asset.name}${asset.chainId !== 1 ? ` · ${chainName(asset.chainId)}` : ''}`}</Text>
                 <Text style={left > 0 ? styles.on : styles.help}>
                   {left > 0 ? `Unlocked · turns off in ${minutesLeft(left)}` : 'Locked'}
                 </Text>
@@ -243,7 +243,7 @@ export function ProtectedCollectionsScreen() {
           return (
             <View key={asset.key} style={styles.row}>
               <View style={styles.copy}>
-                <Text style={styles.label}>{`${asset.name} · ${asset.standard} · ${CHAINS[asset.chainId as ChainId]?.name ?? asset.chainId}`}</Text>
+                <Text style={styles.label}>{`${asset.name} · ${asset.standard} · ${chainName(asset.chainId)}`}</Text>
                 <Text selectable style={styles.mono}>{asset.address}</Text>
                 <Text style={left > 0 ? styles.on : styles.help}>
                   {left > 0 ? `Unlocked · turns off in ${minutesLeft(left)}` : 'Locked'}
@@ -265,7 +265,7 @@ export function ProtectedCollectionsScreen() {
       <View style={styles.card}>
         <Text style={styles.help}>Network</Text>
         <View style={styles.row}>
-          {CHAIN_LIST.map((chain) => (
+          {listChains().map((chain) => (
             <Button
               key={chain.id}
               label={chain.name}
@@ -497,7 +497,7 @@ export function ProtectedCollectionsScreen() {
       <ConfirmSheet
         visible={Boolean(revoking)}
         title="Revoke approval"
-        network={revoking ? CHAINS[revoking.asset.chainId as ChainId].name : ''}
+        network={revoking ? chainName(revoking.asset.chainId) : ''}
         from={session.address}
         to={revoking?.asset.address}
         amount={revoking ? `Remove ${revoking.spenderLabel} from ${revoking.asset.name}` : undefined}

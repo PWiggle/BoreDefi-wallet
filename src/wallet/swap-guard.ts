@@ -1,8 +1,8 @@
-import { type ChainId } from './chains';
+import { type BuiltinChainId, type ChainId } from './chains';
 import { isNativeTokenAddress, type TokenConfig } from './tokens';
 
 /** Canonical wrapped native token per chain. Only these pairs may use a wrap/unwrap ("Wrapper") route. */
-export const WRAPPED_NATIVE: Record<ChainId, string> = {
+export const WRAPPED_NATIVE: Record<BuiltinChainId, string> = {
   1: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2', // WETH
   10: '0x4200000000000000000000000000000000000006', // WETH
   8453: '0x4200000000000000000000000000000000000006', // WETH
@@ -11,6 +11,12 @@ export const WRAPPED_NATIVE: Record<ChainId, string> = {
   56: '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c', // WBNB
   43114: '0xB31f66AA3C1e785363F0875A1B74E27b85FD66c7', // WAVAX
   33139: '0x48b62137EdfA95a428D35C09E44256a739F6B557', // WAPE (docs.apechain.com)
+  324: '0x5AEa5775959fBC2557Cc8789bC1bf90A239D9a91', // WETH
+  59144: '0xe5D7C2a44FfDDf6b295A15c148167daaAf5Cf34f', // WETH
+  81457: '0x4300000000000000000000000000000000000004', // WETH
+  146: '0x039e2fB66102314Ce7b64Ce5Ce3E5183bc94aD38', // WS
+  534352: '0x5300000000000000000000000000000000000004', // WETH
+  25: '0x5C7F8A570d578ED84E63fdFA7b1eE72dEae1AE23', // WCRO
 };
 
 const EEEE = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
@@ -21,7 +27,8 @@ export function sameTokenAddress(a: string, b: string): boolean {
 }
 
 export function isWrappedNative(chainId: ChainId, address: string): boolean {
-  return sameTokenAddress(WRAPPED_NATIVE[chainId], address);
+  const wrapped = WRAPPED_NATIVE[chainId as BuiltinChainId];
+  return Boolean(wrapped) && sameTokenAddress(wrapped, address);
 }
 
 /** True only for native ↔ wrapped-native on the same chain (ETH↔WETH, POL↔WPOL, BNB↔WBNB, AVAX↔WAVAX, APE↔WAPE). */

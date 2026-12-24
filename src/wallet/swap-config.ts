@@ -13,6 +13,14 @@
  */
 import type { ChainId } from './chains';
 
+/** LI.FI same-chain quotes. Blast and user-added networks are not on this list. */
+export const LIFI_SWAP_CHAINS: ReadonlySet<number> = new Set<number>([
+  1, 10, 56, 137, 8453, 42161, 43114, 33139, 324, 59144, 146, 534352, 25,
+]);
+
+export const SWAP_UNAVAILABLE_MESSAGE =
+  'No live swap quote on this network. You can still send and receive.';
+
 const BUILD_EVM_SWAP_PROXY: string | undefined = process.env.EXPO_PUBLIC_EVM_SWAP_PROXY;
 const BUILD_SOLANA_SWAP_PROXY: string | undefined = process.env.EXPO_PUBLIC_SOLANA_SWAP_PROXY;
 const BUILD_NATIVE_SWAP: string | undefined = process.env.EXPO_PUBLIC_NATIVE_SWAP;
@@ -61,6 +69,21 @@ export const NATIVE_SWAP_ENABLED = nativeSwapEnabled(BUILD_NATIVE_SWAP);
 
 export function zeroExSupported(chainId: ChainId): boolean {
   return NATIVE_SWAP_ENABLED && ZEROX_CHAINS.has(chainId);
+}
+
+export function lifiSwapSupported(chainId: ChainId): boolean {
+  return LIFI_SWAP_CHAINS.has(chainId);
+}
+
+/** 0x via BoredSwap where that proxy quotes; otherwise LI.FI; otherwise no live quote. */
+export function evmSwapPath(chainId: ChainId): 'zerox' | 'lifi' | 'none' {
+  if (zeroExSupported(chainId)) {
+    return 'zerox';
+  }
+  if (lifiSwapSupported(chainId)) {
+    return 'lifi';
+  }
+  return 'none';
 }
 
 /** "0.30%" from 30 bps. */

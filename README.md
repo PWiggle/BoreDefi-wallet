@@ -4,7 +4,7 @@ Non-custodial React Native wallet. Android is the first target; the same codebas
 
 **Phase 1** covers creating or importing a BIP39 wallet, a backup flow that cannot be skipped, PIN and biometric unlock, encrypted on-device key storage, and send / receive / balances / activity.
 
-**Phase 2** adds same-chain DEX aggregator swaps (best route), WalletConnect so this wallet can connect to dApps, and more EVM chains.
+**Phase 2** adds same-chain DEX aggregator swaps (best route), WalletConnect so this wallet can connect to dApps, and more EVM chains. Built-in networks now include Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain, Avalanche, ApeChain, zkSync Era, Linea, Blast, Sonic, Scroll, and Cronos. Settings → Networks can add a custom HTTPS RPC after an `eth_chainId` check. Home → Import adds any ERC-20 by contract.
 
 **Phase 3** adds stake / unstake, cross-chain bridge, NFT view / send, and an in-app dApp browser.
 
@@ -239,7 +239,7 @@ Swap / bridge token list (per chain): native + wrapped native + USDC + USDT. Eth
 
 ### Phase 2
 
-12. Home shows Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain, and Avalanche.
+12. Home shows Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain, Avalanche, ApeChain, zkSync Era, Linea, Blast, Sonic, Scroll, and Cronos. Settings → Networks can add a custom EVM RPC.
 13. **Swap**: pick a chain, from/to tokens, and a valid amount. The quote shows a route name (for example 1inch) and a minimum received amount even when the balance is too low to send. Confirming without funds fails cleanly and does not broadcast.
 14. On a funded account, swap a small amount of native → USDC (or the reverse). If an ERC-20 spend is required, an approval is sent first. Confirm the hash.
 15. Confirm a quote that would be cross-chain is not offered (same-chain only). Use **Bridge** instead.

@@ -1,7 +1,8 @@
 import { Pressable, Text, View } from 'react-native';
 
 import { useThemedStyles, type Theme } from '../context/ThemeContext';
-import { CHAIN_LIST, type ChainId } from '../wallet/chains';
+import { listChains, type ChainId } from '../wallet/chains';
+import { useWallet } from '../context/WalletContext';
 
 type Props = {
   selected: ChainId;
@@ -39,9 +40,11 @@ function pickerStyles({ colors, radius, spacing }: Theme) {
 
 export function ChainPicker({ selected, onSelect }: Props) {
   const styles = useThemedStyles(pickerStyles);
+  useWallet();
+  const chains = listChains();
   return (
     <View style={styles.row}>
-      {CHAIN_LIST.map((chain) => (
+      {chains.map((chain) => (
         <Pressable
           key={chain.id}
           onPress={() => onSelect(chain.id)}

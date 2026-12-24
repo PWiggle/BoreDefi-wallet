@@ -5,6 +5,9 @@ import { logger } from '../logger';
 import { DEFAULT_APPEARANCE, normalizeAppearance, type AppearanceMode } from '../theme';
 import { DEFAULT_AUTO_LOCK, normalizeAutoLock, type AutoLockMode } from './auto-lock';
 import { DEFAULT_CHAIN_ID, parseChainId, type ChainId } from './chains';
+import { applyCustomNetworks, normalizeCustomNetworks, type CustomNetworkRecord } from './custom-networks';
+import { customTokenToConfig, normalizeCustomTokens, type CustomTokenRecord } from './custom-tokens';
+import { replaceCustomTokens } from './tokens';
 import { type NftItem } from './nfts';
 import { normalizePolicy, pruneExpiredWindows, type ProtectedPolicy } from './protected-policy';
 import {
@@ -34,6 +37,8 @@ const NFT_HIDDEN_KEY = 'boredefi.nft.hidden.v1';
 const NFT_IMPORT_KEY = 'boredefi.nft.imported.v1';
 const NFT_LAST_GOOD_PREFIX = 'boredefi.nft.lastgood.v1.';
 const PROTECTED_POLICY_KEY = 'boredefi.protected.policy.v1';
+const CUSTOM_NETWORKS_KEY = 'boredefi.custom.networks.v1';
+const CUSTOM_TOKENS_KEY = 'boredefi.custom.tokens.v1';
 
 const secureOptions: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
@@ -207,7 +212,35 @@ export async function saveBtcLastShown(index: number): Promise<void> {
   await writeItem(BTC_SHOWN_KEY, String(index));
 }
 
+export async function loadCustomNetworks(): Promise<CustomNetworkRecord[]> {
+  const records = normalizeCustomNetworks(parseJson<unknown>(await readItem(CUSTOM_NETWORKS_KEY)));
+  applyCustomNetworks(records);
+  return records;
+}
+
+export async function saveCustomNetworks(records: CustomNetworkRecord[]): Promise<CustomNetworkRecord[]> {
+  const next = normalizeCustomNetworks(records);
+  await writeItem(CUSTOM_NETWORKS_KEY, JSON.stringify(next));
+  applyCustomNetworks(next);
+  return next;
+}
+
+export async function loadCustomTokens(): Promise<CustomTokenRecord[]> {
+  const records = normalizeCustomTokens(parseJson<unknown>(await readItem(CUSTOM_TOKENS_KEY)));
+  replaceCustomTokens(records.map(customTokenToConfig));
+  return records;
+}
+
+export async function saveCustomTokens(records: CustomTokenRecord[]): Promise<CustomTokenRecord[]> {
+  const next = normalizeCustomTokens(records);
+  await writeItem(CUSTOM_TOKENS_KEY, JSON.stringify(next));
+  replaceCustomTokens(next.map(customTokenToConfig));
+  return next;
+}
+
 export async function loadSettings(): Promise<SettingsRecord> {
+  await loadCustomNetworks();
+  await loadCustomTokens();
   const stored = parseJson<Partial<SettingsRecord>>(await readItem(SETTINGS_KEY));
   if (!stored) {
     return defaultSettings;
@@ -392,7 +425,11 @@ export async function clearAllWalletData(): Promise<void> {
     removeItem(NFT_HIDDEN_KEY),
     removeItem(NFT_IMPORT_KEY),
     removeItem(PROTECTED_POLICY_KEY),
+    removeItem(CUSTOM_NETWORKS_KEY),
+    removeItem(CUSTOM_TOKENS_KEY),
   ]);
+  applyCustomNetworks([]);
+  replaceCustomTokens([]);
   const { nativePasskeyStore } = await import('./passkey/native-store');
   await nativePasskeyStore.clear();
   logger.info('Local wallet data cleared');

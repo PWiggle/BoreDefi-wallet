@@ -7,12 +7,13 @@ import {
 } from 'ethers';
 
 import { logger } from '../logger';
-import { CHAINS, type ChainId } from './chains';
+import { getChain, type ChainId } from './chains';
 import { bufferGasLimit } from './gas-limit';
 import { walletFromMnemonic } from './mnemonic';
 import { toUserError } from './tx-errors';
 
 const providers = new Map<ChainId, AbstractProvider>();
+const singleProviders = new Map<string, JsonRpcProvider>();
 
 /**
  * DO NOT REVERT (locked by swap-regression.test.ts; cause of the build 11 Swap "Network problem" banner).
@@ -61,7 +62,7 @@ export function getProvider(chainId: ChainId): AbstractProvider {
   if (existing) {
     return existing;
   }
-  const chain = CHAINS[chainId];
+  const chain = getChain(chainId);
   const urls = chain.rpcUrls.length > 0 ? chain.rpcUrls : [chain.rpcUrl];
   const configs = urls.map((url, index) => ({
     provider: new JsonRpcProvider(url, chain.id, RPC_PROVIDER_OPTIONS),
@@ -77,11 +78,33 @@ export function getProvider(chainId: ChainId): AbstractProvider {
   return provider;
 }
 
-const singleProviders = new Map<string, JsonRpcProvider>();
+/** Drop cached providers after a custom network is added, edited, or removed. */
+export function resetRpcProviders(chainId?: ChainId): void {
+  if (chainId === undefined) {
+    for (const provider of providers.values()) {
+      (provider as JsonRpcProvider).destroy?.();
+    }
+    providers.clear();
+    for (const provider of singleProviders.values()) {
+      provider.destroy();
+    }
+    singleProviders.clear();
+    return;
+  }
+  const existing = providers.get(chainId);
+  (existing as JsonRpcProvider | undefined)?.destroy?.();
+  providers.delete(chainId);
+  for (const [key, provider] of singleProviders) {
+    if (key.startsWith(`${chainId}:`)) {
+      provider.destroy();
+      singleProviders.delete(key);
+    }
+  }
+}
 
 /** One JsonRpcProvider per endpoint, so a read can retry each public RPC on its own. */
 export function getEndpointProviders(chainId: ChainId): JsonRpcProvider[] {
-  const chain = CHAINS[chainId];
+  const chain = getChain(chainId);
   const urls = chain.rpcUrls.length > 0 ? chain.rpcUrls : [chain.rpcUrl];
   return urls.map((url) => {
     const key = `${chainId}:${url}`;

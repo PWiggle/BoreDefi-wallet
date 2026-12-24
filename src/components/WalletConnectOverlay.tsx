@@ -10,7 +10,7 @@ import { Button } from './Button';
 import { ProtectedReauth } from './ProtectedReauth';
 import { WarningBanner } from './WarningBanner';
 import { inspectDappApproval } from '../wallet/approval-risk';
-import { CHAINS } from '../wallet/chains';
+import { chainName } from '../wallet/chains';
 import { formatNative } from '../wallet/format';
 import { neutralizeUrls } from '../wallet/security/text-safety';
 import { hexToUtf8, pickSignMessage } from '../wallet/wc';
@@ -320,7 +320,7 @@ export function WalletConnectOverlay() {
     return (
       <ProtectedGuardSheet
         verdict={verdict}
-        network={CHAINS[pendingRequest.chainId].name}
+        network={chainName(pendingRequest.chainId)}
         dapp={neutralizeUrls(pendingRequest.peerName)}
         preview={preview}
         busy={busy}
@@ -343,7 +343,7 @@ export function WalletConnectOverlay() {
     <ConfirmSheet
       visible
       title={risk?.danger ? 'Danger: collection-wide approval' : neutralizeUrls(pendingRequest.peerName)}
-      network={CHAINS[pendingRequest.chainId].name}
+      network={chainName(pendingRequest.chainId)}
       from={tx?.from ?? session?.address}
       to={isSend ? tx?.to : undefined}
       amount={

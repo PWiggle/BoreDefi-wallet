@@ -11,7 +11,7 @@ import type { NftFetchResult, NftItem } from './nfts';
  * Blockscout stays the fallback for every chain and for any Alchemy failure.
  * Note: EXPO_PUBLIC_* values are bundled into the app, so use a key restricted to these APIs.
  */
-export const ALCHEMY_NETWORK: Record<ChainId, string> = {
+export const ALCHEMY_NETWORK: Partial<Record<ChainId, string>> = {
   1: 'eth-mainnet',
   10: 'opt-mainnet',
   8453: 'base-mainnet',

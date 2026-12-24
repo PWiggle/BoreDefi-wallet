@@ -34,7 +34,7 @@ import {
 } from '../wallet/dapps';
 import { checkPhishing, refreshPhishingList } from '../wallet/security/phishing';
 import { claimHandoff, walletLinkSource, walletStoreUrl, type HandoffTarget } from '../wallet/wc-source';
-import { CHAINS } from '../wallet/chains';
+import { chainName } from '../wallet/chains';
 import { isCoinGeckoUrl } from '../wallet/markets';
 import {
   blockedSchemeMessage,
@@ -397,7 +397,7 @@ export function BrowserScreen() {
         const approved = await requestConfirm({
           title: 'Switch network',
           network: selectedChain.name,
-          extra: [{ label: 'Next chain', value: CHAINS[next].name }],
+          extra: [{ label: 'Next chain', value: chainName(next) }],
           mode: 'buttons',
           confirmLabel: 'Switch',
         });
