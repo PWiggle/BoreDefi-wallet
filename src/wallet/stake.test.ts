@@ -13,7 +13,7 @@ test('lists Lido ETH and Aave V3 USDC markets', () => {
 
 import { checkStakePreflight, stakeGasUnits, stakeSpend, type StakeAction } from './stake';
 import { GAS_UNITS } from './preflight';
-import { CHAINS } from './chains';
+import { getChain } from './chains';
 
 const GWEI = 1_000_000_000n;
 const ACTIONS: StakeAction[] = ['stake', 'unstake'];
@@ -32,8 +32,8 @@ test('covers every Stake option: Lido on Ethereum and Aave V3 USDC on every conf
 });
 
 for (const market of listStakeMarkets()) {
-  const symbol = CHAINS[market.chainId].symbol;
-  const chainName = CHAINS[market.chainId].name;
+  const symbol = getChain(market.chainId).symbol;
+  const chainName = getChain(market.chainId).name;
   const one = 10n ** BigInt(market.asset.decimals);
 
   for (const action of ACTIONS) {

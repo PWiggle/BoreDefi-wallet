@@ -1,7 +1,7 @@
 import { type AbstractProvider, Contract, type TransactionResponse } from 'ethers';
 
 import { logger } from '../logger';
-import { CHAINS, type ChainId } from './chains';
+import { chainName, type ChainId } from './chains';
 import { checkPreflight, estimateFeeWei, GAS_UNITS, type PreflightResult } from './preflight';
 import { sendContractMethod } from './gas-limit';
 import { connectedWallet, fetchMaxFeePerGas, getProvider, readWithFallback } from './rpc';
@@ -302,7 +302,7 @@ export async function assertStakeReady(input: {
   } catch (error) {
     throw toUserError('Stake pre-flight failed', error, {
       chainId: input.market.chainId,
-      fallback: `Could not check your balance on ${CHAINS[input.market.chainId].name}. Try again.`,
+      fallback: `Could not check your balance on ${chainName(input.market.chainId)}. Try again.`,
     });
   }
   if (!result.ok) {

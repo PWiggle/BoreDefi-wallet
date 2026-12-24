@@ -66,10 +66,10 @@ export function SendScreen() {
   const styles = useThemedStyles(sendStyles);
   const navigation = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const route = useRoute<RouteProp<MainStackParamList, 'Send'>>();
-  const { session, selectedChain } = useWallet();
+  const { session, selectedChain, customTokens } = useWallet();
   const ledger = useLedger();
   const fromAddress = ledger.account?.address ?? session?.address ?? '';
-  const tokens = useMemo(() => tokensForChain(selectedChain.id), [selectedChain.id]);
+  const tokens = useMemo(() => tokensForChain(selectedChain.id), [selectedChain.id, customTokens]);
   const [token, setToken] = useState<TokenConfig>(tokens[0]!);
   const [to, setTo] = useState(route.params?.to ?? '');
   const [amount, setAmount] = useState(route.params?.amount ?? '');

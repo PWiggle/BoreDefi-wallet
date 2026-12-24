@@ -119,7 +119,7 @@ function homeStyles({ colors, type, card, radius, spacing }: Theme) {
 export function HomeScreen() {
   const styles = useThemedStyles(homeStyles);
   const navigation = useNavigation<MainNavigation>();
-  const { session, selectedChain, setSelectedChain, settings, setHideBalances, passkeyAccount } = useWallet();
+  const { session, selectedChain, setSelectedChain, settings, setHideBalances, passkeyAccount, customTokens } = useWallet();
   const [balance, setBalance] = useState<bigint | null>(null);
   const [activity, setActivity] = useState<ActivityItem[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -139,7 +139,8 @@ export function HomeScreen() {
     setMarketsError(null);
     try {
       const portfolio = portfolioTokensForChain(selectedChain.id);
-      const geckoIds = [...new Set(portfolio.map((item) => geckoIdForToken(item)).filter((id): id is string => Boolean(id)))];
+      const nativeId = geckoIdForNative(selectedChain.id);
+      const geckoIds = [...new Set([nativeId, ...portfolio.map((item) => geckoIdForToken(item))].filter((id): id is string => Boolean(id)))];
       const [nextBalance, nextActivity, details, nextStrip] = await Promise.all([
         fetchBalance(session.address, selectedChain.id),
         // Indexers are optional. A Blockscout outage must not hide a live balance.
@@ -173,7 +174,7 @@ export function HomeScreen() {
       setPortfolioTotal(
         portfolioUsdTotal(nextTokens.map((row) => ({ token: row.token, amount: row.amount, priceUsd: row.market?.priceUsd }))),
       );
-      setNativeMarket(byId.get(geckoIdForNative(selectedChain.id)));
+      setNativeMarket(nativeId ? byId.get(nativeId) : undefined);
       setStrip(nextStrip.slice(0, 6));
       if (details.length === 0 && nextStrip.length === 0) {
         setMarketsError('Could not load live BoreDash prices.');
@@ -181,7 +182,7 @@ export function HomeScreen() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not refresh wallet.');
     }
-  }, [selectedChain.id, session]);
+  }, [selectedChain.id, session, customTokens]);
 
   useFocusEffect(
     useCallback(() => {
@@ -252,7 +253,12 @@ export function HomeScreen() {
       <ErrorBanner message={error} />
       <ErrorBanner message={marketsError} />
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Tokens</Text>
+        <View style={styles.sectionHead}>
+          <Text style={styles.sectionTitle}>Tokens</Text>
+          <Pressable onPress={() => navigation.navigate('TokenImport')}>
+            <Text style={styles.link}>Import</Text>
+          </Pressable>
+        </View>
         {tokens.length === 0 ? (
           <Text style={styles.empty}>Loading token prices…</Text>
         ) : (

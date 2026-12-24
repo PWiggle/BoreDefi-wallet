@@ -1,6 +1,6 @@
 import { logger } from '../logger';
 import { alchemyEnabledFor, fetchAlchemyActivity, getAlchemyKey } from './alchemy';
-import { CHAINS, type ChainId } from './chains';
+import { getChain, type ChainId } from './chains';
 
 export type ActivityItem = {
   hash: string;
@@ -48,7 +48,11 @@ export async function fetchBlockscoutActivity(
   offset = 25,
   fetchImpl: typeof fetch = fetch,
 ): Promise<ActivityItem[]> {
-  const url = new URL(CHAINS[chainId].activityUrl);
+  const activityUrl = getChain(chainId).activityUrl;
+  if (!activityUrl) {
+    return [];
+  }
+  const url = new URL(activityUrl);
   url.searchParams.set('module', 'account');
   url.searchParams.set('action', 'txlist');
   url.searchParams.set('address', address);

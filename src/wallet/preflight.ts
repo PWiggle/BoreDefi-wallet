@@ -1,4 +1,4 @@
-import { CHAINS, type ChainId } from './chains';
+import { getChain, type ChainId } from './chains';
 import { needGasMessage } from './tx-errors';
 
 export type PreflightInput = {
@@ -26,7 +26,7 @@ export type PreflightResult = { ok: true } | { ok: false; reason: PreflightReaso
  * Run before the confirm sheet opens and again just before broadcast.
  */
 export function checkPreflight(input: PreflightInput): PreflightResult {
-  const symbol = CHAINS[input.chainId].symbol;
+  const symbol = getChain(input.chainId).symbol;
   if (input.amount !== null) {
     if (input.amount <= 0n) {
       return { ok: false, reason: 'amount-missing', message: 'Enter an amount greater than zero.' };

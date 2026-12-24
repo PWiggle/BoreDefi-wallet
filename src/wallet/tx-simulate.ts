@@ -1,7 +1,7 @@
 import { getAddress, Interface, isAddress, ZeroAddress } from 'ethers';
 
 import { decodeApprovalCalldata, decodeTypedApproval } from './approval-risk';
-import { CHAINS, type ChainId } from './chains';
+import { tryGetChain, type ChainId } from './chains';
 import { formatNative, formatTokenAmount, shortenAddress } from './format';
 import { KNOWN_OPERATORS } from './protected-approvals';
 import type { ProtectedFinding, ProtectedVerdict } from './protected-guard';
@@ -417,7 +417,7 @@ function who(address: string): string {
 
 function labelFor(chainId: number, token: string, labels: Map<string, TokenLabel>): TokenLabel {
   if (sameAddress(token, NATIVE_LOG_ADDRESS) || sameAddress(token, ZeroAddress)) {
-    const chain = CHAINS[chainId as ChainId];
+    const chain = tryGetChain(chainId);
     return { symbol: chain?.symbol ?? 'ETH', decimals: 18 };
   }
   const known = labels.get(token.toLowerCase());
@@ -573,7 +573,7 @@ export function buildTxPreview(input: {
   blind?: boolean;
 }): TxPreview {
   const labels = input.labels ?? new Map<string, TokenLabel>();
-  const chainName = CHAINS[input.chainId as ChainId]?.name ?? `chain ${input.chainId}`;
+  const chainName = tryGetChain(input.chainId)?.name ?? `chain ${input.chainId}`;
   if (SIGN_METHODS.has(input.method)) {
     return {
       status: 'signature',
@@ -596,7 +596,7 @@ export function buildTxPreview(input: {
       lines.push({ tone: 'info', text: 'No tokens or NFTs move. Only the network fee is paid.' });
     }
     if (simulation.fundedOverride) {
-      lines.push({ tone: 'info', text: `Your wallet does not hold enough ${CHAINS[input.chainId as ChainId]?.symbol ?? 'ETH'} for this right now. The preview shows what would happen if it did.` });
+      lines.push({ tone: 'info', text: `Your wallet does not hold enough ${tryGetChain(input.chainId)?.symbol ?? 'ETH'} for this right now. The preview shows what would happen if it did.` });
     }
     const gasUsed = simulation.calls.reduce<bigint | null>((sum, call) => (call.gasUsed === null || sum === null ? sum : sum + call.gasUsed), 0n);
     return {

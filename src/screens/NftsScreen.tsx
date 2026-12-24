@@ -16,7 +16,7 @@ import { useWallet } from '../context/WalletContext';
 import type { MainNavigation } from '../navigation';
 import { PROOF_NFT_OWNER } from '../proof-mode';
 import { checksumAddress } from '../wallet/address-safety';
-import { CHAINS } from '../wallet/chains';
+import { chainName } from '../wallet/chains';
 import { shortenAddress } from '../wallet/format';
 import { safeNftImageUrl } from '../wallet/nft-media';
 import {
@@ -476,7 +476,7 @@ export function NftsScreen() {
                     {shortenAddress(checksumAddress(selected.item.contract) ?? selected.item.contract)} · tap to copy
                   </Text>
                 </Pressable>
-                <Text style={styles.meta}>{CHAINS[selected.item.chainId].name}</Text>
+                <Text style={styles.meta}>{chainName(selected.item.chainId)}</Text>
                 <WarningBanner
                   title="Do not tap claim links"
                   lines={[

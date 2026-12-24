@@ -200,6 +200,16 @@ export function SettingsScreen() {
         onPress={() => navigation.navigate('ResetWallet')}
       />
       <Text style={styles.section}>Wallet</Text>
+      <SettingsRow
+        label="Networks"
+        detail="Built-in EVM chains · add a custom HTTPS RPC"
+        onPress={() => navigation.navigate('Networks')}
+      />
+      <SettingsRow
+        label="Import token"
+        detail="Add any ERC-20 by contract on the selected network"
+        onPress={() => navigation.navigate('TokenImport')}
+      />
       <SettingsRow label="Activity" detail="Recent transactions" onPress={() => navigation.navigate('Activity')} />
       <SettingsRow
         label="WalletConnect"

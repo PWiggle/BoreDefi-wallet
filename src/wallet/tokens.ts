@@ -1,4 +1,4 @@
-import { CHAINS, type ChainId } from './chains';
+import { getChain, isBuiltinChainId, type BuiltinChainId, type ChainId } from './chains';
 
 export const NATIVE_TOKEN_ADDRESS = '0x0000000000000000000000000000000000000000';
 
@@ -9,10 +9,11 @@ export type TokenConfig = {
   name: string;
   decimals: number;
   native: boolean;
+  custom?: boolean;
 };
 
 function native(chainId: ChainId): TokenConfig {
-  const chain = CHAINS[chainId];
+  const chain = getChain(chainId);
   return {
     chainId,
     address: NATIVE_TOKEN_ADDRESS,
@@ -33,7 +34,7 @@ function token(
   return { chainId, address, symbol, name, decimals, native: false };
 }
 
-export const TOKENS: Record<ChainId, TokenConfig[]> = {
+export const TOKENS: Record<BuiltinChainId, TokenConfig[]> = {
   1: [
     native(1),
     token(1, '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2', 'WETH', 'Wrapped Ether', 18),
@@ -92,17 +93,71 @@ export const TOKENS: Record<ChainId, TokenConfig[]> = {
     token(33139, '0xf4D9235269a96aaDaFc9aDAe454a0618eBE37949', 'WETH', 'Wrapped Ether', 18),
     token(33139, '0x674843C06FF83502ddb4D37c2E09C01cdA38cbc8', 'USDT', 'Bridged stgUSDT', 6),
   ],
+  // zkSync Era: WETH / USDC / USDT decimals checked with eth_call on 2026-12-24.
+  324: [
+    native(324),
+    token(324, '0x5AEa5775959fBC2557Cc8789bC1bf90A239D9a91', 'WETH', 'Wrapped Ether', 18),
+    token(324, '0x3355df6D4c9C3035724Fd0e3914dE96A5a83aaf4', 'USDC', 'USD Coin', 6),
+    token(324, '0x493257fD37EDB34451f62EDf8D2a0C418852bA4C', 'USDT', 'Tether USD', 6),
+  ],
+  59144: [
+    native(59144),
+    token(59144, '0xe5D7C2a44FfDDf6b295A15c148167daaAf5Cf34f', 'WETH', 'Wrapped Ether', 18),
+    token(59144, '0x176211869cA2b568f2A7D4EE941E073a821EE1ff', 'USDC', 'USD Coin', 6),
+    token(59144, '0xA219439258ca9da29E9Cc4cE5596924745e12B93', 'USDT', 'Tether USD', 6),
+  ],
+  81457: [
+    native(81457),
+    token(81457, '0x4300000000000000000000000000000000000004', 'WETH', 'Wrapped Ether', 18),
+    token(81457, '0x4300000000000000000000000000000000000003', 'USDB', 'USD Blast', 18),
+  ],
+  146: [
+    native(146),
+    token(146, '0x039e2fB66102314Ce7b64Ce5Ce3E5183bc94aD38', 'WS', 'Wrapped Sonic', 18),
+    token(146, '0x29219dd400f2Bf60E5a23d13Be72B486D4038894', 'USDC', 'USD Coin', 6),
+  ],
+  534352: [
+    native(534352),
+    token(534352, '0x5300000000000000000000000000000000000004', 'WETH', 'Wrapped Ether', 18),
+    token(534352, '0x06eFdBFf2a14a7c8E15944D1F4A48F9F95F663A4', 'USDC', 'USD Coin', 6),
+    token(534352, '0xf55BEC9cafDbE8730f096Aa55dad6D22d44099Df', 'USDT', 'Tether USD', 6),
+  ],
+  25: [
+    native(25),
+    token(25, '0x5C7F8A570d578ED84E63fdFA7b1eE72dEae1AE23', 'WCRO', 'Wrapped CRO', 18),
+    token(25, '0xc21223249CA28397B4B6541dfFaEcC539BfF0c59', 'USDC', 'USD Coin', 6),
+    token(25, '0x66e428c3f67a68878562e79A0234c1F83c208770', 'USDT', 'Tether USD', 6),
+  ],
 };
+
+let customTokens: TokenConfig[] = [];
+
+export function replaceCustomTokens(tokens: readonly TokenConfig[]): void {
+  customTokens = tokens.map((item) => ({ ...item, custom: true, native: false }));
+}
 
 export function isNativeTokenAddress(address: string): boolean {
   return address.toLowerCase() === NATIVE_TOKEN_ADDRESS;
 }
 
+export function builtinTokensForChain(chainId: ChainId): TokenConfig[] {
+  if (isBuiltinChainId(chainId)) {
+    return TOKENS[chainId];
+  }
+  return [];
+}
+
 export function tokensForChain(chainId: ChainId): TokenConfig[] {
-  return TOKENS[chainId];
+  const builtin = builtinTokensForChain(chainId);
+  const extras = customTokens.filter((item) => item.chainId === chainId);
+  if (builtin.length > 0) {
+    const seen = new Set(builtin.map((item) => item.address.toLowerCase()));
+    return [...builtin, ...extras.filter((item) => !seen.has(item.address.toLowerCase()))];
+  }
+  return [native(chainId), ...extras];
 }
 
 export function findToken(chainId: ChainId, address: string): TokenConfig | undefined {
   const lower = address.toLowerCase();
-  return TOKENS[chainId].find((item) => item.address.toLowerCase() === lower);
+  return tokensForChain(chainId).find((item) => item.address.toLowerCase() === lower);
 }

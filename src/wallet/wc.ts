@@ -1,4 +1,4 @@
-import { CHAIN_LIST, parseChainId, type ChainId } from './chains';
+import { listChains, parseChainId, type ChainId } from './chains';
 
 export const WALLETCONNECT_METHODS = [
   'eth_accounts',
@@ -72,11 +72,11 @@ export function parseCaipChainId(value: string): ChainId | null {
 }
 
 export function supportedCaipChains(): string[] {
-  return CHAIN_LIST.map((chain) => caipChainId(chain.id));
+  return listChains().map((chain) => caipChainId(chain.id));
 }
 
 export function supportedCaipAccounts(address: string): string[] {
-  return CHAIN_LIST.map((chain) => caipAccount(chain.id, address));
+  return listChains().map((chain) => caipAccount(chain.id, address));
 }
 
 function safeDecode(value: string): string {

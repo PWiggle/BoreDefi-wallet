@@ -2,7 +2,7 @@ import { Contract, getAddress, isAddress, type TransactionResponse } from 'ether
 
 import { logger } from '../logger';
 import { ALCHEMY_NETWORK, alchemyEnabledFor, fetchAlchemyNfts, getAlchemyKey } from './alchemy';
-import { CHAINS, type ChainId } from './chains';
+import { getChain, type ChainId } from './chains';
 import { sendContractMethod } from './gas-limit';
 import { connectedWallet, getProvider } from './rpc';
 
@@ -174,7 +174,7 @@ export async function fetchBlockscoutNfts(
   fetchImpl: FetchLike = fetch as unknown as FetchLike,
   timeoutMs: number = NFT_FETCH_TIMEOUT_MS,
 ): Promise<NftFetchResult> {
-  const base = CHAINS[chainId].nftApi;
+  const base = getChain(chainId).nftApi;
   if (!base) {
     return { items: [], autodetect: 'ok' };
   }
@@ -274,7 +274,7 @@ export function nftAutodetectLabel(
   if (alchemyEnabledFor(chainId, alchemyKey)) {
     return 'Autodetect is on. Pull down or tap Refresh after you receive.';
   }
-  if (CHAINS[chainId].nftApi) {
+  if (getChain(chainId).nftApi) {
     return 'Autodetect is on · public Blockscout catalog. Pull down or tap Refresh after you receive.';
   }
   return `No public catalog on ${chainName} · import a collectible you own`;

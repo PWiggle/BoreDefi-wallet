@@ -1,5 +1,5 @@
 import { logger } from '../logger';
-import { CHAINS, type ChainId } from './chains';
+import { getChain, type ChainId } from './chains';
 
 /**
  * Error the app wrote for people. Its message is shown as-is.
@@ -93,7 +93,7 @@ export function classifyTxError(error: unknown): TxErrorKind {
 
 /** Gas line used by every pre-flight check, e.g. "You need a little POL on Polygon to pay network fees." */
 export function needGasMessage(chainId: ChainId): string {
-  const chain = CHAINS[chainId];
+  const chain = getChain(chainId);
   return `You need a little ${chain.symbol} on ${chain.name} to pay network fees.`;
 }
 
@@ -131,7 +131,7 @@ export function friendlyTxError(error: unknown, context: TxErrorContext = {}): s
   switch (kind) {
     case 'insufficient-funds':
       return context.chainId !== undefined
-        ? `Not enough ${CHAINS[context.chainId].symbol} on ${CHAINS[context.chainId].name} for this amount plus network fees. Nothing was sent.`
+        ? `Not enough ${getChain(context.chainId).symbol} on ${getChain(context.chainId).name} for this amount plus network fees. Nothing was sent.`
         : 'Not enough funds for this amount plus network fees. Nothing was sent.';
     case 'rejected':
       return 'Request cancelled. Nothing was sent.';

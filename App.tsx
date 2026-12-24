@@ -50,6 +50,8 @@ import { VerifySeedScreen } from './src/screens/VerifySeedScreen';
 import { WalletConnectScreen } from './src/screens/WalletConnectScreen';
 import { WelcomeScreen } from './src/screens/WelcomeScreen';
 import { PasskeySmartWalletScreen } from './src/screens/PasskeySmartWalletScreen';
+import { NetworksScreen } from './src/screens/NetworksScreen';
+import { TokenImportScreen } from './src/screens/TokenImportScreen';
 import { phoneWidth } from './src/theme';
 import { extractWalletConnectUri } from './src/wallet/wc';
 
@@ -193,6 +195,8 @@ function RootNavigator() {
           component={PasskeySmartWalletScreen}
           options={{ title: 'Passkey & Smart Wallet' }}
         />
+        <MainStack.Screen name="Networks" component={NetworksScreen} options={{ title: 'Networks' }} />
+        <MainStack.Screen name="TokenImport" component={TokenImportScreen} options={{ title: 'Import token' }} />
         <MainStack.Screen name="Activity" component={ActivityScreen} />
         <MainStack.Screen
           name="RevealSeed"

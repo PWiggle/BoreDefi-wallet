@@ -28,7 +28,7 @@ import {
 import { tokensForChain, type TokenConfig } from '../wallet/tokens';
 import { checkPreflight, estimateFeeWei, GAS_UNITS, preflightLine } from '../wallet/preflight';
 import { fetchBalance, fetchMaxFeePerGas } from '../wallet/rpc';
-import { friendlyTxError } from '../wallet/tx-errors';
+import { friendlyTxError, UserFacingError } from '../wallet/tx-errors';
 import { protectedApproveRequest, protectedTokenAsset } from '../wallet/protected-spend';
 import { fetchUsdPrices, geckoIdForToken } from '../wallet/markets';
 import { balanceKeyFor, initialSpendView, spendBanner, spendViewReducer } from '../wallet/spend-view';
@@ -39,7 +39,7 @@ import { networkFeeLabel, useNetworkFee } from '../components/useNetworkFee';
 import { canReviewSwap, checkSwapPrice, swapBalanceGate, swapQuoteKey, type PriceCheck } from '../wallet/swap-guard';
 import { fetchZeroExQuote } from '../wallet/zerox';
 import { sendFromSession } from '../wallet/smart-account/session-send';
-import { BOREDEFI_SWAP_FEE_BPS, bpsLabel, zeroExSupported } from '../wallet/swap-config';
+import { BOREDEFI_SWAP_FEE_BPS, bpsLabel, evmSwapPath, SWAP_UNAVAILABLE_MESSAGE, zeroExSupported } from '../wallet/swap-config';
 import { checkPriceImpact, requoteStillFair, swapSummaryRows } from '../wallet/swap-summary';
 import { holdingsFirst } from '../wallet/swap-holdings';
 import { SOLANA_ENABLED } from '../wallet/solana/config';
@@ -94,12 +94,13 @@ export function SwapScreen() {
   const styles = useThemedStyles(swapStyles);
   const route = useRoute<RouteProp<MainStackParamList, 'Swap'>>();
   const navigation = useNavigation<NativeStackNavigationProp<MainStackParamList>>();
-  const { session, selectedChain, setSelectedChain } = useWallet();
+  const { session, selectedChain, setSelectedChain, customTokens } = useWallet();
   const ledger = useLedger();
   const fromAddress = ledger.account?.address ?? session?.address ?? '';
-  const tokens = useMemo(() => tokensForChain(selectedChain.id), [selectedChain.id]);
+  const tokens = useMemo(() => tokensForChain(selectedChain.id), [selectedChain.id, customTokens]);
   // Native 0x swap (BoredSwap's server, 0.30% fee) where it's supported; LI.FI stays as the fallback (ApeChain).
-  const useZeroEx = zeroExSupported(selectedChain.id);
+  const swapPath = evmSwapPath(selectedChain.id);
+  const useZeroEx = swapPath === 'zerox' && zeroExSupported(selectedChain.id);
   // Balances of every listed token on this chain, so From shows what the wallet actually holds first.
   const [holdings, setHoldings] = useState<Record<string, bigint>>({});
   // Fresh PIN / biometric check after Hold to confirm, before the wallet's key signs (skipped for Ledger).
@@ -144,7 +145,7 @@ export function SwapScreen() {
     setQuoteKey(null);
     setPriceCheck(null);
     setTxHash(null);
-  }, [route.params?.fromSymbol, selectedChain.id]);
+  }, [route.params?.fromSymbol, selectedChain.id, customTokens]);
 
   // Any change to the pair invalidates the quote (build 4 kept an ETH→WETH quote after switching to USDT).
   useEffect(() => {
@@ -262,6 +263,9 @@ export function SwapScreen() {
     try {
       const fromAmount = parseTokenAmount(amount, fromToken.decimals);
       const requestedKey = swapQuoteKey(selectedChain.id, fromToken, toToken, fromAmount);
+      if (swapPath === 'none') {
+        throw new UserFacingError(SWAP_UNAVAILABLE_MESSAGE);
+      }
       const next = useZeroEx
         ? await fetchZeroExQuote({ chainId: selectedChain.id, fromToken, toToken, fromAmount, fromAddress })
         : await fetchSwapQuote({
@@ -438,9 +442,11 @@ export function SwapScreen() {
     <Screen
       title="Swap"
       subtitle={
-        useZeroEx
+        swapPath === 'zerox'
           ? `Best price via 0x, signed by this wallet. BoreDefi fee ${bpsLabel(BOREDEFI_SWAP_FEE_BPS)}.`
-          : 'Best same-chain route via LI.FI (aggregates 1inch, 0x, Kyber, and others).'
+          : swapPath === 'lifi'
+            ? 'Best same-chain route via LI.FI (aggregates 1inch, 0x, Kyber, and others).'
+            : SWAP_UNAVAILABLE_MESSAGE
       }
     >
       <ChainPicker selected={selectedChain.id} onSelect={setSelectedChain} />

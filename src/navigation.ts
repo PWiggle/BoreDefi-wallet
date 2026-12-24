@@ -40,6 +40,8 @@ export type MainStackParamList = {
   WalletConnect: { uri?: string };
   ProtectedCollections: undefined;
   PasskeySmartWallet: undefined;
+  Networks: undefined;
+  TokenImport: undefined;
   /** Solana (EXPO_PUBLIC_SOLANA builds only). */
   SolanaReceive: undefined;
   SolanaSend: { to?: string; amount?: string; mint?: string };

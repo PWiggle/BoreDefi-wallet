@@ -1,6 +1,6 @@
 import type { JsonRpcProvider } from 'ethers';
 
-import { CHAINS, type ChainId } from './chains';
+import { getChain, type ChainId } from './chains';
 import { formatUsdFee, tiersFromFeeHistory, type FeeHistory } from './gas';
 import { fetchWalletUsdPrices, geckoIdForNative } from './markets';
 import { getEndpointProviders, readWithFallback } from './rpc';
@@ -42,7 +42,7 @@ export function computeNetworkFee(input: {
     gasUnits: input.gasUnits,
     feePerGasWei: input.feePerGasWei,
     feeWei,
-    nativeSymbol: CHAINS[input.chainId].symbol,
+    nativeSymbol: getChain(input.chainId).symbol,
     nativeUsd: input.nativeUsd,
     usd,
   };
@@ -93,6 +93,9 @@ export async function fetchFeePerGasWei(chainId: ChainId): Promise<bigint> {
 
 export async function fetchNativeUsd(chainId: ChainId): Promise<number | null> {
   const id = geckoIdForNative(chainId);
+  if (!id) {
+    return null;
+  }
   try {
     const prices = await fetchWalletUsdPrices([id]);
     return prices[id] ?? null;

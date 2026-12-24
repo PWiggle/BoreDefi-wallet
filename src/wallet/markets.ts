@@ -113,6 +113,8 @@ const NATIVE_BY_ID: Record<string, ChainId> = {
   binancecoin: 56,
   'avalanche-2': 43114,
   apecoin: 33139,
+  'sonic-3': 146,
+  'crypto-com-chain': 25,
 };
 
 const SWAP_SYMBOL: Record<string, string> = {
@@ -130,6 +132,11 @@ const SWAP_SYMBOL: Record<string, string> = {
   'wrapped-avax': 'WAVAX',
   'wrapped-apecoin': 'WAPE',
   wmatic: 'WPOL',
+  'sonic-3': 'S',
+  'crypto-com-chain': 'CRO',
+  'wrapped-sonic': 'WS',
+  'wrapped-cro': 'WCRO',
+  usdb: 'USDB',
 };
 
 function sparklinePoints(values: number[] | undefined): number[] {
@@ -306,7 +313,7 @@ export function actionsForMarket(coin: MarketCoin, selectedChainId: ChainId): Ma
   };
 }
 
-export function geckoIdForNative(chainId: ChainId): string {
+export function geckoIdForNative(chainId: ChainId): string | null {
   switch (chainId) {
     case 137:
       // POL replaced MATIC; CoinGecko keeps a separate (stale-priced) matic-network id.
@@ -317,8 +324,21 @@ export function geckoIdForNative(chainId: ChainId): string {
       return 'avalanche-2';
     case 33139:
       return 'apecoin';
-    default:
+    case 146:
+      return 'sonic-3';
+    case 25:
+      return 'crypto-com-chain';
+    case 1:
+    case 10:
+    case 8453:
+    case 42161:
+    case 324:
+    case 59144:
+    case 81457:
+    case 534352:
       return 'ethereum';
+    default:
+      return null;
   }
 }
 
@@ -348,6 +368,12 @@ export function geckoIdForToken(token: TokenConfig): string | null {
       return 'wrapped-apecoin';
     case 'APEUSD':
       return 'apeusd';
+    case 'WS':
+      return 'wrapped-sonic';
+    case 'WCRO':
+      return 'wrapped-cro';
+    case 'USDB':
+      return 'usdb';
     default:
       return null;
   }

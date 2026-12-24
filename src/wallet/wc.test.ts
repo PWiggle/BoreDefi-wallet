@@ -24,6 +24,12 @@ test('supports the Phase 2 EVM set', () => {
   assert.equal(isChainId(999), false);
 });
 
+test('supports the added top EVM L2s and chains', () => {
+  for (const id of [324, 59144, 81457, 146, 534352, 25]) {
+    assert.equal(isChainId(id), true);
+  }
+});
+
 test('parses WalletConnect URIs from raw and deep links', () => {
   const uri = 'wc:abcd@2?relay-protocol=irn&symKey=ff';
   assert.equal(extractWalletConnectUri(uri), uri);
@@ -45,8 +51,16 @@ test('builds CAIP identifiers and decodes hex messages', () => {
   assert.equal(pickSignMessage(['0x68656c6c6f', '0x9858EfFD232B4033E47d90003D41EC34EcaEda94']), '0x68656c6c6f');
   assert.equal(parseSwitchChainId([{ chainId: '0x2105' }]), 8453);
   assert.equal(parseSwitchChainId([{ chainId: '0x8173' }]), 33139);
-  assert.equal(supportedCaipAccounts('0xabc').length, 8);
+  assert.equal(supportedCaipAccounts('0xabc').length, 14);
   assert.ok(supportedCaipAccounts('0xabc').includes('eip155:33139:0xabc'));
+  assert.ok(supportedCaipAccounts('0xabc').includes('eip155:324:0xabc'));
+  assert.ok(supportedCaipAccounts('0xabc').includes('eip155:59144:0xabc'));
+  assert.equal(parseSwitchChainId([{ chainId: '0x144' }]), 324);
+  assert.equal(parseSwitchChainId([{ chainId: '0xe708' }]), 59144);
+  assert.equal(parseSwitchChainId([{ chainId: '0x13e31' }]), 81457);
+  assert.equal(parseSwitchChainId([{ chainId: '0x92' }]), 146);
+  assert.equal(parseSwitchChainId([{ chainId: '0x82750' }]), 534352);
+  assert.equal(parseSwitchChainId([{ chainId: '0x19' }]), 25);
 });
 
 test('defaults to the BoreDefi Wallet WalletKit project ID, never the dApp AppKit ID', () => {

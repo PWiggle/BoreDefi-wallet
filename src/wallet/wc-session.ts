@@ -1,4 +1,4 @@
-import { CHAINS, parseChainId, type ChainId } from './chains';
+import { chainName, parseChainId, type ChainId } from './chains';
 import { checkPhishing } from './security/phishing';
 import { neutralizeUrls } from './security/text-safety';
 import { SOLANA_WC_CHAINS, SOLANA_WC_METHODS } from './solana/wc-solana';
@@ -90,7 +90,7 @@ export function verifyLabel(status: VerifyStatus): string {
 export function chainNameForCaip(caip: string, solanaEnabled: boolean): string | null {
   if (caip.startsWith('eip155:')) {
     const id = parseChainId(caip.slice('eip155:'.length));
-    return id ? CHAINS[id].name : null;
+    return id ? chainName(id) : null;
   }
   if (solanaEnabled && caip.startsWith('solana:')) {
     return SOLANA_WC_CHAINS[caip] ?? null;
